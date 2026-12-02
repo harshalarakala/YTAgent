@@ -40,14 +40,47 @@ export interface DashboardConfig {
   managementPartnerEmails: string[];
 }
 
+export type YouTubeLinkSource = "upload" | "manual" | "auto_match";
+
+export type RevenueSource = "manual" | "youtube";
+
 export interface YouTubeMeta {
   videoId: string | null;
+  url: string | null;
   channelId: string;
+  title: string | null;
+  description: string | null;
   privacyStatus: YouTubePrivacy | null;
   publishAt: string | null;
+  publishedAt: string | null;
   uploadState: YouTubeUploadState;
   uploadError: string | null;
   queuedAt: string | null;
+  linkedBy: YouTubeLinkSource | null;
+  likes: number;
+  comments: number;
+  syncedAt: string | null;
+}
+
+export interface YouTubeSyncSummary {
+  linked: number;
+  updated: number;
+  missing: number;
+  revenueUpdated: number;
+  revenueNote: string | null;
+}
+
+export interface YouTubeConnectionStatus {
+  connected: boolean;
+  channelId: string;
+  channelTitle: string;
+  connectedAt: string | null;
+  canUpload: boolean;
+  canReadRevenue: boolean;
+  lastSyncAt: string | null;
+  lastSyncSummary: YouTubeSyncSummary | null;
+  lastError: string | null;
+  revenueNote: string | null;
 }
 
 export interface ReviewMeta {
@@ -69,6 +102,7 @@ export interface VideoRecord {
   submittedAt: string;
   views: number;
   revenueCents: number;
+  revenueSource: RevenueSource;
   status: VideoStatus;
   review: ReviewMeta;
   fileName: string;

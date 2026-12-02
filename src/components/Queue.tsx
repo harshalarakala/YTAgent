@@ -12,7 +12,7 @@ import {
   updateInspiration,
   updateVideo,
 } from "../services/dashboardService";
-import { markLive, markUploadedManually, queueYouTubeUpload } from "../services/youtubeUpload";
+import { DEFAULT_DESCRIPTION, linkPostedVideo, queueYouTubeUpload } from "../services/youtubeUpload";
 import { InspirationRecord, Person, ReviewState, Role, VideoRecord, YouTubePrivacy } from "../types";
 import { Field, GlassButton, InspirationBadge, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
 
@@ -269,12 +269,16 @@ function ReviewForm({ video }: { video: VideoRecord }) {
 }
 
 function UploadControls({ video }: { video: VideoRecord }) {
-  const { config } = useDashboard();
-  const [privacy, setPrivacy] = useState<YouTubePrivacy>("public");
+  const { config, youtubeStatus } = useDashboard();
+  const [privacy, setPrivacy] = useState<YouTubePrivacy>(video.youtube.privacyStatus ?? "public");
   const [publishAt, setPublishAt] = useState("");
-  const [youtubeId, setYoutubeId] = useState(video.youtube.videoId ?? "");
+  const [title, setTitle] = useState(video.youtube.title ?? video.title);
+  const [description, setDescription] = useState(video.youtube.description ?? DEFAULT_DESCRIPTION);
+  const [link, setLink] = useState("");
   const [uploadDate, setUploadDate] = useState(todayInputValue());
   const [busy, setBusy] = useState(false);
+  const canPost = youtubeStatus?.connected === true && youtubeStatus.canUpload;
+  const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
 
   const run = async (action: () => Promise<void>, success: string) => {
     setBusy(true);
@@ -288,9 +292,41 @@ function UploadControls({ video }: { video: VideoRecord }) {
     }
   };
 
+  const post = () => {
+    const scheduled = publishAt ? new Date(publishAt) : null;
+    if (scheduled && scheduled.getTime() < Date.now() + 15 * 60 * 1000) {
+      toast.error("Schedule at least 15 minutes ahead, or leave Publish at empty to post now.");
+      return;
+    }
+    run(
+      () => queueYouTubeUpload(video, config, { privacyStatus: privacy, publishAt: scheduled ? scheduled.toISOString() : null, title, description }),
+      scheduled ? "Uploading now, set to go public at the scheduled time" : "Posting to YouTube"
+    );
+  };
+
+  if (posting) {
+    return (
+      <div className="mt-5 border-t border-gray-200 pt-4 text-sm text-gray-700">
+        <p className="font-semibold text-gray-900">
+          {video.youtube.uploadState === "uploading" ? "Uploading to YouTube…" : "Waiting to upload…"}
+        </p>
+        <p className="mt-1">This card moves to Videos with its link once YouTube has the file.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-5 space-y-4 border-t border-gray-200 pt-4">
       <p className="text-sm font-semibold text-gray-900">Post to {config.channel.name}</p>
+      {video.youtube.uploadState === "failed" && video.youtube.uploadError ? (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">Last attempt failed: {video.youtube.uploadError}</p>
+      ) : null}
+      <Field label="YouTube title">
+        <input className="field-input" maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} />
+      </Field>
+      <Field label="Description">
+        <textarea className="field-input min-h-[64px]" maxLength={5000} value={description} onChange={(event) => setDescription(event.target.value)} />
+      </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Privacy">
           <select className="field-input" value={privacy} onChange={(event) => setPrivacy(event.target.value as YouTubePrivacy)}>
@@ -304,54 +340,36 @@ function UploadControls({ video }: { video: VideoRecord }) {
         </Field>
       </div>
       <div className="flex flex-wrap gap-2">
-        <GlassButton disabled={busy} onClick={() => run(() => updateVideo(video.id, { status: "ready" }), "Marked ready")}>
-          Mark ready
+        <GlassButton tone="primary" disabled={busy || !canPost} onClick={post}>
+          {video.youtube.uploadState === "failed" ? "Try again" : publishAt ? "Schedule on YouTube" : "Post to YouTube"}
         </GlassButton>
-        <GlassButton
-          disabled={busy}
-          onClick={() =>
-            run(
-              () =>
-                queueYouTubeUpload(video, config, {
-                  privacyStatus: privacy,
-                  publishAt: publishAt ? new Date(publishAt).toISOString() : null,
-                }),
-              "Queued for a future YouTube upload"
-            )
-          }
-        >
-          Queue upload
-        </GlassButton>
+        {video.status !== "ready" ? (
+          <GlassButton disabled={busy} onClick={() => run(() => updateVideo(video.id, { status: "ready" }), "Marked ready")}>
+            Mark ready
+          </GlassButton>
+        ) : null}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="YouTube video id">
-          <input className="field-input" value={youtubeId} onChange={(event) => setYoutubeId(event.target.value)} placeholder="After posting by hand" />
-        </Field>
-        <Field label="Upload date">
+      {!canPost ? (
+        <p className="text-xs text-gray-500">
+          {youtubeStatus?.connected ? "Reconnect YouTube in Settings and allow uploads to post from here." : "Connect YouTube in Settings to post from here."}
+        </p>
+      ) : null}
+
+      <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+        <p className="text-sm text-gray-600">
+          Posted it yourself? Paste the link. Shorts posted with this exact title also link on their own at the next sync.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
+          <input
+            className="field-input"
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+            placeholder="https://youtube.com/shorts/…"
+          />
           <input className="field-input" type="date" value={uploadDate} onChange={(event) => setUploadDate(event.target.value)} />
-        </Field>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <GlassButton
-          tone="primary"
-          disabled={busy}
-          onClick={() =>
-            run(
-              () =>
-                markUploadedManually(video, {
-                  youtubeVideoId: youtubeId,
-                  uploadDate: dateInputToIso(uploadDate),
-                  views: video.views,
-                  revenueCents: video.revenueCents,
-                }),
-              "Marked uploaded"
-            )
-          }
-        >
-          Mark uploaded
-        </GlassButton>
-        <GlassButton disabled={busy} onClick={() => run(() => markLive(video), "Marked live")}>
-          Mark live
+        </div>
+        <GlassButton disabled={busy || !link.trim()} onClick={() => run(() => linkPostedVideo(video, link, dateInputToIso(uploadDate)), "Linked to YouTube")}>
+          Save link
         </GlassButton>
       </div>
     </div>

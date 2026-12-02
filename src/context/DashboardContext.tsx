@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { User } from "firebase/auth";
-import { activePeople, DEFAULT_CONFIG, OWNER_EMAIL } from "../config/defaults";
+import { activePeople, canOversee, DEFAULT_CONFIG, OWNER_EMAIL } from "../config/defaults";
 import { useAuth } from "../hooks/useAuth";
-import { buildSampleData } from "../lib/sampleData";
+import { buildSampleData, sampleYouTubeStatus } from "../lib/sampleData";
 import {
   saveDashboardConfig,
   seedDashboardConfig,
@@ -10,8 +10,9 @@ import {
   subscribeConfig,
   subscribeInspirations,
   subscribeVideos,
+  subscribeYouTubeStatus,
 } from "../services/dashboardService";
-import { DashboardConfig, InspirationRecord, Person, Role, VideoRecord } from "../types";
+import { DashboardConfig, InspirationRecord, Person, Role, VideoRecord, YouTubeConnectionStatus } from "../types";
 
 type ConfigStatus = "loading" | "ready" | "missing" | "error";
 
@@ -22,6 +23,7 @@ interface DashboardContextValue {
   configStatus: ConfigStatus;
   videos: VideoRecord[];
   inspirations: InspirationRecord[];
+  youtubeStatus: YouTubeConnectionStatus | null;
   loading: boolean;
   error: string | null;
   role: Role;
@@ -47,6 +49,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [configStatus, setConfigStatus] = useState<ConfigStatus>("loading");
   const [liveVideos, setLiveVideos] = useState<VideoRecord[]>([]);
   const [liveInspirations, setLiveInspirations] = useState<InspirationRecord[]>([]);
+  const [liveYouTubeStatus, setLiveYouTubeStatus] = useState<YouTubeConnectionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
   const [viewAs, setViewAsState] = useState<ViewAs>(() => (localStorage.getItem(VIEW_AS_KEY) as ViewAs | null) ?? "self");
@@ -111,6 +114,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [actualRole, configStatus, email, useSample]);
 
+  useEffect(() => {
+    setLiveYouTubeStatus(null);
+    if (useSample || !canOversee(actualRole)) return undefined;
+    return subscribeYouTubeStatus(setLiveYouTubeStatus, () => setLiveYouTubeStatus(null));
+  }, [actualRole, useSample]);
+
   const editors = activePeople(config.editors);
   const viewedEditor = isOwner && viewAs.startsWith("editor:") ? editors.find((editor) => `editor:${editor.id}` === viewAs) ?? null : null;
   const effectiveViewAs: ViewAs = !isOwner || (viewAs.startsWith("editor:") && !viewedEditor) ? "self" : viewAs;
@@ -146,6 +155,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     configStatus: useSample ? "ready" : configStatus,
     videos,
     inspirations,
+    youtubeStatus: useSample ? sampleYouTubeStatus(config) : liveYouTubeStatus,
     loading: auth.isLoading || (auth.isAuthenticated && configStatus === "loading" && !useSample),
     error: useSample ? null : error,
     role,

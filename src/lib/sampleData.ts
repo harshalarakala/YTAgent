@@ -1,5 +1,6 @@
 import { activePeople } from "../config/defaults";
-import { DashboardConfig, InspirationRecord, Person, VideoRecord } from "../types";
+import { emptyYouTube } from "../services/dashboardService";
+import { DashboardConfig, InspirationRecord, Person, VideoRecord, YouTubeConnectionStatus } from "../types";
 
 const TITLES = ["Engine sounds quiz", "Guess the redline", "Name that badge", "Top speed or not", "Which year is it", "Spot the fake"];
 const LINKS = ["abc123", "def456", "ghi789", "jkl012", "mno345", "pqr678"];
@@ -37,14 +38,18 @@ function sampleVideo(editor: Person, index: number, offset: number, config: Dash
     storagePath: "",
     contentType: "video/mp4",
     sizeBytes: 8_000_000 + index * 1_500_000,
+    revenueSource: live ? "youtube" : "manual",
     youtube: {
-      videoId: live ? `sample${offset}${index}` : null,
-      channelId: config.channel.channelId,
+      ...emptyYouTube(config.channel.channelId),
+      videoId: live ? `sampleVid${offset}${index}` : null,
+      url: live ? `https://www.youtube.com/shorts/sampleVid${offset}${index}` : null,
       privacyStatus: live ? "public" : null,
-      publishAt: null,
+      publishedAt: live ? daysAgo(index * 2 + offset, 18) : null,
       uploadState: live ? "uploaded" : "not_started",
-      uploadError: null,
-      queuedAt: null,
+      linkedBy: live ? "upload" : null,
+      likes: live ? Math.round(views * 0.04) : 0,
+      comments: live ? Math.round(views * 0.002) : 0,
+      syncedAt: live ? daysAgo(0, 12) : null,
     },
     createdAt: submittedAt,
     updatedAt: submittedAt,
@@ -64,6 +69,21 @@ function sampleLink(editor: Person, index: number, offset: number): InspirationR
     videoId: null,
     createdAt,
     updatedAt: createdAt,
+  };
+}
+
+export function sampleYouTubeStatus(config: DashboardConfig): YouTubeConnectionStatus {
+  return {
+    connected: true,
+    channelId: config.channel.channelId,
+    channelTitle: config.channel.name,
+    connectedAt: daysAgo(7, 10),
+    canUpload: true,
+    canReadRevenue: true,
+    lastSyncAt: daysAgo(0, 12),
+    lastSyncSummary: { linked: 0, updated: activePeople(config.editors).length * 2, missing: 0, revenueUpdated: activePeople(config.editors).length * 2, revenueNote: null },
+    lastError: null,
+    revenueNote: null,
   };
 }
 

@@ -2,9 +2,19 @@ import React, { useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
-import { centsToDollarInput, dateInputToIso, dollarsToCents, formatDate, formatMoney, formatViews, isoToDateInput } from "../lib/format";
+import {
+  centsToDollarInput,
+  dateInputToIso,
+  dollarsToCents,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatViews,
+  isoToDateInput,
+} from "../lib/format";
 import { compareNewest, runningViewsByVideo, totalsForEditor } from "../lib/stats";
 import { deleteVideo, updateVideo } from "../services/dashboardService";
+import { parseYouTubeVideoId, youtubeUrl } from "../services/youtubeUpload";
 import { VideoRecord, VideoStatus } from "../types";
 import { Field, GlassButton, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
 
@@ -72,6 +82,7 @@ function VideoRow({
   canEdit: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const link = youtubeUrl(video);
 
   return (
     <article className="liquid-glass-card p-4 sm:p-5">
@@ -101,10 +112,33 @@ function VideoRow({
           </div>
         </dl>
       </div>
-      <p className="mt-3 text-xs text-gray-500">
-        {video.editorName} total views {formatViews(editorTotal)}
-        {video.youtube.videoId ? ` · YouTube ${video.youtube.videoId}` : ""}
+      <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-gray-500">
+        <span>
+          {video.editorName} total views {formatViews(editorTotal)}
+        </span>
+        {link ? (
+          <>
+            <span>·</span>
+            <a className="font-semibold text-gray-900 underline" href={link} target="_blank" rel="noreferrer">
+              Watch on YouTube
+            </a>
+            {video.youtube.privacyStatus && video.youtube.privacyStatus !== "public" ? <span>({video.youtube.privacyStatus})</span> : null}
+          </>
+        ) : null}
+        {video.youtube.syncedAt ? (
+          <>
+            <span>·</span>
+            <span>
+              {formatViews(video.youtube.likes)} likes · {formatViews(video.youtube.comments)} comments · synced {formatDateTime(video.youtube.syncedAt)}
+            </span>
+          </>
+        ) : null}
+        <span>·</span>
+        <span>{video.revenueSource === "youtube" ? "Revenue from YouTube" : "Revenue entered by hand"}</span>
       </p>
+      {video.youtube.uploadError && video.youtube.videoId ? (
+        <p className="mt-2 text-xs text-red-700">{video.youtube.uploadError}</p>
+      ) : null}
       {canEdit && (
         <div className="mt-3">
           <GlassButton onClick={() => setOpen((value) => !value)}>{open ? "Close" : "Edit"}</GlassButton>
@@ -121,22 +155,34 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
   const [revenue, setRevenue] = useState(centsToDollarInput(video.revenueCents));
   const [status, setStatus] = useState<VideoStatus>(video.status);
   const [uploadDate, setUploadDate] = useState(isoToDateInput(video.uploadDate));
-  const [youtubeId, setYoutubeId] = useState(video.youtube.videoId ?? "");
+  const [youtubeLink, setYoutubeLink] = useState(youtubeUrl(video) ?? "");
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
+    const videoId = youtubeLink.trim() ? parseYouTubeVideoId(youtubeLink) : null;
+    if (youtubeLink.trim() && !videoId) {
+      toast.error("That doesn't look like a YouTube link or video id.");
+      return;
+    }
+    const revenueCents = dollarsToCents(revenue);
+    const relinked = videoId !== video.youtube.videoId;
     setSaving(true);
     try {
       await updateVideo(video.id, {
         title: title.trim() || video.title,
         views: Math.max(0, Math.round(Number(views) || 0)),
-        revenueCents: dollarsToCents(revenue),
+        revenueCents,
+        revenueSource: revenueCents === video.revenueCents ? video.revenueSource : "manual",
         status,
         uploadDate: dateInputToIso(uploadDate),
         youtube: {
           ...video.youtube,
-          videoId: youtubeId.trim() || null,
-          uploadState: youtubeId.trim() ? "uploaded" : video.youtube.uploadState,
+          videoId,
+          url: videoId ? `https://www.youtube.com/shorts/${videoId}` : null,
+          uploadState: videoId ? "uploaded" : relinked ? "not_started" : video.youtube.uploadState,
+          uploadError: relinked ? null : video.youtube.uploadError,
+          linkedBy: relinked ? (videoId ? "manual" : null) : video.youtube.linkedBy,
+          syncedAt: relinked ? null : video.youtube.syncedAt,
         },
       });
       toast.success("Saved");
@@ -181,9 +227,19 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
       <Field label="Upload date">
         <input className="field-input" type="date" value={uploadDate} onChange={(event) => setUploadDate(event.target.value)} />
       </Field>
-      <Field label="YouTube video id">
-        <input className="field-input" value={youtubeId} onChange={(event) => setYoutubeId(event.target.value)} placeholder="Filled by a future uploader, or paste it" />
+      <Field label="YouTube link">
+        <input
+          className="field-input"
+          value={youtubeLink}
+          onChange={(event) => setYoutubeLink(event.target.value)}
+          placeholder="https://youtube.com/shorts/…"
+        />
       </Field>
+      {video.youtube.syncedAt ? (
+        <p className="text-xs text-gray-500 sm:col-span-2">
+          Views{video.revenueSource === "youtube" ? " and revenue" : ""} sync from YouTube every 3 hours, so edits to them get replaced at the next sync.
+        </p>
+      ) : null}
       <div className="flex items-end gap-2">
         <GlassButton tone="primary" onClick={save} disabled={saving}>
           {saving ? "Saving" : "Save"}

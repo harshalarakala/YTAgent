@@ -25,6 +25,8 @@ import {
   VideoPatch,
   VideoRecord,
   VideoStatus,
+  YouTubeConnectionStatus,
+  YouTubeLinkSource,
   YouTubeMeta,
   YouTubePrivacy,
   YouTubeUploadState,
@@ -32,6 +34,7 @@ import {
 import { auth, db, storage } from "./firebaseConfig";
 
 const CONFIG_DOC = doc(db, "ytagent_config", "dashboard");
+const YOUTUBE_STATUS_DOC = doc(db, "ytagent_youtube", "status");
 const VIDEOS = collection(db, "ytagent_videos");
 const INSPIRATIONS = collection(db, "ytagent_inspirations");
 
@@ -187,15 +190,34 @@ export async function deleteInspiration(id: string): Promise<void> {
   await deleteDoc(doc(INSPIRATIONS, id));
 }
 
+export function subscribeYouTubeStatus(
+  onData: (status: YouTubeConnectionStatus | null) => void,
+  onError: (message: string) => void
+): () => void {
+  return onSnapshot(
+    YOUTUBE_STATUS_DOC,
+    (snapshot) => onData(snapshot.exists() ? normalizeYouTubeStatus(snapshot.data()) : null),
+    (error) => onError(error.message)
+  );
+}
+
 export function emptyYouTube(channelId: string): YouTubeMeta {
   return {
     videoId: null,
+    url: null,
     channelId,
+    title: null,
+    description: null,
     privacyStatus: null,
     publishAt: null,
+    publishedAt: null,
     uploadState: "not_started",
     uploadError: null,
     queuedAt: null,
+    linkedBy: null,
+    likes: 0,
+    comments: 0,
+    syncedAt: null,
   };
 }
 
@@ -225,6 +247,7 @@ export function buildVideoRecord(input: {
     submittedAt: now,
     views: 0,
     revenueCents: 0,
+    revenueSource: "manual",
     status: "submitted",
     review: emptyReview(),
     fileName: input.file.name,
@@ -287,6 +310,7 @@ function normalizeVideo(id: string, data: DocumentData): VideoRecord {
     submittedAt: stringOr(data.submittedAt, data.createdAt || new Date().toISOString()),
     views: numberOr(data.views, 0),
     revenueCents: numberOr(data.revenueCents, 0),
+    revenueSource: data.revenueSource === "youtube" ? "youtube" : "manual",
     status: isVideoStatus(data.status) ? data.status : "submitted",
     review: normalizeReview(data.review),
     fileName: stringOr(data.fileName, ""),
@@ -326,13 +350,49 @@ function normalizeReview(value: DocumentData | undefined): ReviewMeta {
 function normalizeYouTube(value: DocumentData | undefined, channelId: string): YouTubeMeta {
   return {
     videoId: value?.videoId ? String(value.videoId) : null,
+    url: value?.url ? String(value.url) : null,
     channelId: stringOr(value?.channelId, channelId),
+    title: typeof value?.title === "string" ? value.title : null,
+    description: typeof value?.description === "string" ? value.description : null,
     privacyStatus: isPrivacy(value?.privacyStatus) ? value?.privacyStatus : null,
     publishAt: value?.publishAt ? String(value.publishAt) : null,
+    publishedAt: value?.publishedAt ? String(value.publishedAt) : null,
     uploadState: isUploadState(value?.uploadState) ? value?.uploadState : "not_started",
     uploadError: value?.uploadError ? String(value.uploadError) : null,
     queuedAt: value?.queuedAt ? String(value.queuedAt) : null,
+    linkedBy: isLinkSource(value?.linkedBy) ? value?.linkedBy : null,
+    likes: numberOr(value?.likes, 0),
+    comments: numberOr(value?.comments, 0),
+    syncedAt: value?.syncedAt ? String(value.syncedAt) : null,
   };
+}
+
+function normalizeYouTubeStatus(data: DocumentData): YouTubeConnectionStatus {
+  const summary = data.lastSyncSummary;
+  return {
+    connected: data.connected === true,
+    channelId: stringOr(data.channelId, ""),
+    channelTitle: stringOr(data.channelTitle, ""),
+    connectedAt: data.connectedAt ? String(data.connectedAt) : null,
+    canUpload: data.canUpload === true,
+    canReadRevenue: data.canReadRevenue === true,
+    lastSyncAt: data.lastSyncAt ? String(data.lastSyncAt) : null,
+    lastSyncSummary: summary
+      ? {
+          linked: numberOr(summary.linked, 0),
+          updated: numberOr(summary.updated, 0),
+          missing: numberOr(summary.missing, 0),
+          revenueUpdated: numberOr(summary.revenueUpdated, 0),
+          revenueNote: summary.revenueNote ? String(summary.revenueNote) : null,
+        }
+      : null,
+    lastError: data.lastError ? String(data.lastError) : null,
+    revenueNote: data.revenueNote ? String(data.revenueNote) : null,
+  };
+}
+
+function isLinkSource(value: unknown): value is YouTubeLinkSource {
+  return value === "upload" || value === "manual" || value === "auto_match";
 }
 
 function isVideoStatus(value: unknown): value is VideoStatus {

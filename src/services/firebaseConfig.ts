@@ -1,6 +1,7 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
@@ -16,6 +17,7 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app, "main");
 const auth = getAuth(app);
 const storage = getStorage(app);
+const functions = getFunctions(app, "us-central1");
 const googleProvider = new GoogleAuthProvider();
 
 try {
@@ -32,4 +34,4 @@ try {
   // Older SDK builds still sign in without the account picker hint.
 }
 
-export { auth, db, googleProvider, storage };
+export { auth, db, functions, googleProvider, storage };

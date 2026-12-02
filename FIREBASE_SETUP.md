@@ -77,7 +77,18 @@ match /ytagent_inspirations/{inspirationId} {
         && onlyChanges(['status', 'videoId', 'updatedAt'])
         && request.resource.data.status in ['in_progress', 'submitted']);
 }
+
+match /ytagent_youtube/{docId} {
+  allow read: if canOversee();
+  allow write: if false;
+}
+
+match /ytagent_private/{docId} {
+  allow read, write: if false;
+}
 ```
+
+`ytagent_youtube/status` is written only by the Cloud Functions. `ytagent_private` holds the YouTube refresh token and is closed to every browser.
 
 `editorEmails` and `managementPartnerEmails` are lowercase lists the dashboard writes whenever Settings is saved.
 
@@ -101,6 +112,42 @@ match /ytagent/final-cuts/{uid}/{videoId}/{fileName} {
     && request.resource.contentType.matches('video/.*');
 }
 ```
+
+## YouTube automation (Cloud Functions)
+
+The code in `functions/` deploys as its own codebase, `ytagent`, so it never touches other functions in this project.
+
+| Function | What it does |
+| --- | --- |
+| `ytagentConnectYouTube` | Owner-only. Returns the Google consent link for the RPM Trivia channel. |
+| `ytagentYouTubeOAuthCallback` | Google redirects here. Checks the channel id matches Settings, then stores the refresh token in `ytagent_private/youtube`. |
+| `ytagentPostQueuedShort` | Runs when a video's `youtube.uploadState` becomes `queued`. Streams the final cut from Storage to YouTube, then saves the video id and Shorts link. |
+| `ytagentScheduledYouTubeSync` | Every 3 hours. Links shorts posted by hand (same title), pulls views, likes, comments, and privacy, and pulls estimated revenue when the channel is monetized. |
+| `ytagentSyncYouTubeNow` | The Sync now button. Owner or management partner. |
+| `ytagentDisconnectYouTube` | Owner-only. Revokes and deletes the token. |
+
+### One-time setup
+
+1. The project must be on the Blaze plan (Cloud Functions and Cloud Scheduler need it).
+2. In Google Cloud console for `personalwebsite-85df2`, enable **YouTube Data API v3** and **YouTube Analytics API**.
+3. Google Auth Platform → Branding/Audience: user type External, publishing status **In production**. In Testing, refresh tokens expire after 7 days and posting stops weekly. An unverified app shows a warning screen to you once; that's fine for a single owner.
+4. Data Access → add the scopes `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`, `yt-analytics-monetary.readonly`.
+5. Clients → create an OAuth client of type **Web application** with this authorized redirect URI:
+   `https://us-central1-personalwebsite-85df2.cloudfunctions.net/ytagentYouTubeOAuthCallback`
+6. Store the client id and secret, then deploy:
+   ```
+   firebase login --reauth
+   firebase functions:secrets:set YTAGENT_YOUTUBE_CLIENT_ID
+   firebase functions:secrets:set YTAGENT_YOUTUBE_CLIENT_SECRET
+   firebase deploy --only functions:ytagent
+   ```
+7. Open Settings in the dashboard, click **Connect RPM Trivia**, and choose the RPM Trivia brand account when Google asks which channel.
+
+### Limits
+
+- Uploads come from a separate YouTube quota bucket of 100 per day, far above 2 a day. Stat syncing costs a few units of the 10,000 daily units.
+- Revenue needs the channel in the YouTube Partner Program. Until then the sync keeps manual revenue and says so in the YouTube panel. YouTube Analytics runs about 2 days behind, so new shorts show $0 at first.
+- Scheduled posts upload right away as private with a publish time, and YouTube flips them public at that time.
 
 ## First sign-in
 

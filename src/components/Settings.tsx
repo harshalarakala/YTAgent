@@ -4,6 +4,7 @@ import { activePeople } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { DashboardConfig, Person } from "../types";
 import { Field, GlassButton, PageIntro } from "./ui";
+import YouTubeConnection from "./YouTubeConnection";
 
 type PeopleKind = "editors" | "managementPartners";
 
@@ -66,6 +67,10 @@ const Settings: React.FC = () => {
         title={draft.channel.name}
         body="Editors, management partners, and the daily short pace are stored here. The rest of the dashboard reads this record."
       />
+
+      <div className="mb-4">
+        <YouTubeConnection />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="liquid-glass-card space-y-3 p-5">

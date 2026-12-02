@@ -9,6 +9,7 @@ import SignInGate from "./components/SignInGate";
 import SubmitCut from "./components/SubmitCut";
 import TestingBar from "./components/TestingBar";
 import VideoLog from "./components/VideoLog";
+import { useYouTubeConnectResult } from "./components/YouTubeConnection";
 import { AppContext, SectionProvider } from "./context/AppContext";
 import { DashboardProvider, useDashboard } from "./context/DashboardContext";
 import { Role } from "./types";
@@ -25,6 +26,7 @@ const App: React.FC = () => {
 
 const Shell: React.FC = () => {
   const dashboard = useDashboard();
+  useYouTubeConnectResult();
 
   useEffect(() => {
     document.title = `${dashboard.config.channel.name} · YTAgent`;

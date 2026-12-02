@@ -1,0 +1,245 @@
+import { QueryDocumentSnapshot } from "firebase-admin/firestore";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { logger } from "firebase-functions";
+import { assertConnected } from "./oauth";
+import { ConnectedClients, connectedClients, isRevokedGrant, markDisconnected } from "./youtubeClient";
+import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS } from "./shared";
+
+const RECENT_UPLOADS_TO_SCAN = 150;
+
+export interface SyncSummary {
+  linked: number;
+  updated: number;
+  missing: number;
+  revenueUpdated: number;
+  revenueNote: string | null;
+}
+
+function normalizeTitle(value: unknown): string {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/#\w+/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+function isoDate(value: Date): string {
+  return value.toISOString().slice(0, 10);
+}
+
+async function recentUploads(clients: ConnectedClients) {
+  const items: { videoId: string; title: string; publishedAt: string | null }[] = [];
+  if (!clients.uploadsPlaylistId) return items;
+  let pageToken: string | undefined;
+  do {
+    const page = await clients.youtube.playlistItems.list({
+      part: ["snippet", "contentDetails"],
+      playlistId: clients.uploadsPlaylistId,
+      maxResults: 50,
+      pageToken,
+    });
+    for (const item of page.data.items ?? []) {
+      const videoId = item.contentDetails?.videoId;
+      if (videoId) items.push({ videoId, title: item.snippet?.title ?? "", publishedAt: item.contentDetails?.videoPublishedAt ?? null });
+    }
+    pageToken = page.data.nextPageToken ?? undefined;
+  } while (pageToken && items.length < RECENT_UPLOADS_TO_SCAN);
+  return items;
+}
+
+async function linkManualPosts(clients: ConnectedClients, docs: QueryDocumentSnapshot[], writer: FirebaseFirestore.BulkWriter): Promise<Map<string, string>> {
+  const linked = new Map<string, string>();
+  const takenIds = new Set(docs.map((doc) => doc.get("youtube.videoId")).filter(Boolean));
+  const unlinked = docs.filter((doc) => !doc.get("youtube.videoId") && doc.get("youtube.uploadState") !== "uploading" && doc.get("storagePath"));
+  if (!unlinked.length) return linked;
+
+  const uploads = (await recentUploads(clients)).filter((item) => !takenIds.has(item.videoId));
+  const uploadsByTitle = new Map<string, typeof uploads>();
+  for (const item of uploads) {
+    const key = normalizeTitle(item.title);
+    if (key) uploadsByTitle.set(key, [...(uploadsByTitle.get(key) ?? []), item]);
+  }
+  const recordsByTitle = new Map<string, QueryDocumentSnapshot[]>();
+  for (const doc of unlinked) {
+    const keys = new Set([normalizeTitle(doc.get("title")), normalizeTitle(doc.get("youtube.title"))].filter(Boolean));
+    for (const key of keys) recordsByTitle.set(key, [...(recordsByTitle.get(key) ?? []), doc]);
+  }
+
+  const now = new Date().toISOString();
+  for (const [key, records] of recordsByTitle) {
+    const matches = uploadsByTitle.get(key) ?? [];
+    if (records.length !== 1 || matches.length !== 1) continue;
+    const [record] = records;
+    const [match] = matches;
+    if (linked.has(record.id) || [...linked.values()].includes(match.videoId)) continue;
+    linked.set(record.id, match.videoId);
+    writer.update(record.ref, {
+      status: "uploaded",
+      uploadDate: record.get("uploadDate") ?? match.publishedAt ?? now,
+      "youtube.videoId": match.videoId,
+      "youtube.url": shortsUrl(match.videoId),
+      "youtube.channelId": clients.channelId,
+      "youtube.uploadState": "uploaded",
+      "youtube.uploadError": null,
+      "youtube.linkedBy": "auto_match",
+      updatedAt: now,
+    });
+  }
+  return linked;
+}
+
+async function syncRevenue(clients: ConnectedClients, byVideoId: Map<string, QueryDocumentSnapshot>, earliest: Date, writer: FirebaseFirestore.BulkWriter) {
+  const ids = [...byVideoId.keys()];
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const batch of chunk(ids, 200)) {
+    const report = await clients.analytics.reports.query({
+      ids: "channel==MINE",
+      startDate: isoDate(earliest),
+      endDate: isoDate(new Date()),
+      metrics: "estimatedRevenue",
+      dimensions: "video",
+      filters: `video==${batch.join(",")}`,
+      maxResults: 200,
+      sort: "-estimatedRevenue",
+      currency: "USD",
+    });
+    const revenue = new Map<string, number>();
+    for (const row of report.data.rows ?? []) revenue.set(String(row[0]), Number(row[1]) || 0);
+    for (const videoId of batch) {
+      const doc = byVideoId.get(videoId);
+      if (!doc) continue;
+      writer.update(doc.ref, {
+        revenueCents: Math.round((revenue.get(videoId) ?? 0) * 100),
+        revenueSource: "youtube",
+        "youtube.revenueSyncedAt": now,
+      });
+      updated += 1;
+    }
+  }
+  return updated;
+}
+
+export async function syncYouTube(): Promise<SyncSummary> {
+  const clients = assertConnected(await connectedClients());
+  const summary: SyncSummary = { linked: 0, updated: 0, missing: 0, revenueUpdated: 0, revenueNote: null };
+  const startedAt = new Date().toISOString();
+
+  try {
+    const docs = (await VIDEOS.get()).docs;
+    const linkWriter = db.bulkWriter();
+    const linked = await linkManualPosts(clients, docs, linkWriter);
+    await linkWriter.close();
+    summary.linked = linked.size;
+
+    const byVideoId = new Map<string, QueryDocumentSnapshot>();
+    for (const doc of docs) {
+      const videoId = linked.get(doc.id) ?? doc.get("youtube.videoId");
+      if (typeof videoId === "string" && videoId) byVideoId.set(videoId, doc);
+    }
+
+    const writer = db.bulkWriter();
+    const now = new Date().toISOString();
+    let earliest = new Date();
+    for (const batch of chunk([...byVideoId.keys()], 50)) {
+      const response = await clients.youtube.videos.list({ part: ["statistics", "status", "snippet"], id: batch, maxResults: 50 });
+      const found = new Map((response.data.items ?? []).map((item) => [item.id ?? "", item]));
+      for (const videoId of batch) {
+        const doc = byVideoId.get(videoId)!;
+        const item = found.get(videoId);
+        if (!item) {
+          summary.missing += 1;
+          writer.update(doc.ref, { "youtube.uploadError": "Not found on YouTube. It may be deleted, or the link is wrong.", "youtube.syncedAt": now });
+          continue;
+        }
+        if (item.snippet?.channelId && clients.channelId && item.snippet.channelId !== clients.channelId) {
+          writer.update(doc.ref, { "youtube.uploadError": "This video belongs to a different channel.", "youtube.syncedAt": now });
+          continue;
+        }
+        const privacy = item.status?.privacyStatus ?? null;
+        const publishedAt = item.snippet?.publishedAt ?? null;
+        if (publishedAt && Date.parse(publishedAt) < earliest.getTime()) earliest = new Date(publishedAt);
+        writer.update(doc.ref, {
+          views: Number(item.statistics?.viewCount ?? 0),
+          status: privacy === "public" ? "live" : "uploaded",
+          "youtube.url": shortsUrl(videoId),
+          "youtube.privacyStatus": privacy,
+          "youtube.publishedAt": publishedAt,
+          "youtube.likes": Number(item.statistics?.likeCount ?? 0),
+          "youtube.comments": Number(item.statistics?.commentCount ?? 0),
+          "youtube.youtubeTitle": item.snippet?.title ?? null,
+          "youtube.uploadState": "uploaded",
+          "youtube.uploadError": null,
+          "youtube.syncedAt": now,
+          ...(doc.get("uploadDate") ? {} : { uploadDate: publishedAt }),
+        });
+        summary.updated += 1;
+      }
+    }
+    await writer.close();
+
+    const status = await STATUS_DOC.get();
+    if (byVideoId.size && status.get("canReadRevenue") !== false) {
+      const revenueWriter = db.bulkWriter();
+      try {
+        summary.revenueUpdated = await syncRevenue(clients, byVideoId, earliest, revenueWriter);
+      } catch (error) {
+        if (errorStatus(error) === 403) {
+          summary.revenueNote = "YouTube didn't share revenue. That needs the channel in the YouTube Partner Program. Revenue stays manual for now.";
+        } else {
+          summary.revenueNote = `Revenue sync failed: ${errorMessage(error)}`;
+        }
+      }
+      await revenueWriter.close();
+    }
+
+    await STATUS_DOC.set({
+      lastSyncAt: startedAt,
+      lastSyncSummary: summary,
+      lastError: null,
+      revenueNote: summary.revenueNote,
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+    return summary;
+  } catch (error) {
+    logger.error("YouTube sync failed", error);
+    if (isRevokedGrant(error)) await markDisconnected("YouTube access was revoked or expired. Reconnect in Settings.");
+    await STATUS_DOC.set({ lastError: `Sync failed: ${errorMessage(error)}`, updatedAt: new Date().toISOString() }, { merge: true });
+    throw error;
+  }
+}
+
+async function requireOverseer(auth: { token: Record<string, unknown> } | undefined) {
+  const email = typeof auth?.token.email === "string" ? auth.token.email.toLowerCase() : "";
+  if (!email || auth?.token.email_verified !== true) throw new HttpsError("unauthenticated", "Sign in first.");
+  if (email === OWNER_EMAIL) return;
+  const partners = ((await CONFIG_DOC.get()).get("managementPartnerEmails") ?? []) as string[];
+  if (!partners.map((value) => value.toLowerCase()).includes(email)) {
+    throw new HttpsError("permission-denied", "Only the owner or a management partner can sync YouTube.");
+  }
+}
+
+export const ytagentSyncYouTubeNow = onCall({ region: REGION, secrets: SECRETS, timeoutSeconds: 300 }, async (request) => {
+  await requireOverseer(request.auth);
+  try {
+    return await syncYouTube();
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", errorMessage(error));
+  }
+});
+
+export const ytagentScheduledYouTubeSync = onSchedule(
+  { schedule: "every 3 hours", timeZone: "America/Los_Angeles", region: REGION, secrets: SECRETS, timeoutSeconds: 300 },
+  async () => {
+    if (!(await connectedClients())) return;
+    await syncYouTube();
+  }
+);

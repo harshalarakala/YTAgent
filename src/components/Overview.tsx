@@ -5,6 +5,7 @@ import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews } from "../lib/format";
 import { isAwaitingUpload, sumTotals, totalsForEditor } from "../lib/stats";
 import { PageIntro, StatCard } from "./ui";
+import YouTubeConnection from "./YouTubeConnection";
 
 const Overview: React.FC = () => {
   const { config, videos, inspirations, role, currentEditor } = useDashboard();
@@ -42,6 +43,12 @@ const Overview: React.FC = () => {
           detail={`${editors.length} editor${editors.length === 1 ? "" : "s"} × ${perDay} a day · ${openLinks.length} open link${openLinks.length === 1 ? "" : "s"}`}
         />
       </div>
+
+      {canOversee(role) ? (
+        <div className="mt-4">
+          <YouTubeConnection compact />
+        </div>
+      ) : null}
 
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         {editors.map((editor, index) => {

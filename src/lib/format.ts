@@ -28,6 +28,18 @@ export function formatDate(iso: string | null): string {
   }).format(date);
 }
 
+export function formatDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
 export function dollarsToCents(value: string): number {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) return 0;
