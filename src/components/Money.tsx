@@ -1,10 +1,24 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { formatDateTime, formatMoney, formatViews, plural } from "../lib/format";
-import { buildMoney, moneyCsv, monthLabel, MonthReport, sampleFinance } from "../lib/money";
-import { editorRoster } from "../lib/stats";
-import { GlassButton, PageIntro, StatCard } from "./ui";
+import {
+  buildMoney,
+  earnedFor,
+  formatMonthChange,
+  moneyCsv,
+  monthDelta,
+  monthLabel,
+  MonthReport,
+  pacificMonth,
+  sampleFinance,
+  scopedTotals,
+  shortsFor,
+  yearTotals,
+  YearLine,
+} from "../lib/money";
+import { editorLabel, editorRoster } from "../lib/stats";
+import { GlassButton, PageIntro, StatCard, Tabs } from "./ui";
 
 const Money: React.FC = () => {
   const { config, videos, role, channelFinance, sampleData, youtubeStatus } = useDashboard();
@@ -13,9 +27,18 @@ const Money: React.FC = () => {
   const roster = useMemo(() => editorRoster(config.editors, videos), [config.editors, videos]);
   const report = useMemo(() => buildMoney(videos, oversee ? finance : null, roster), [finance, oversee, roster, videos]);
   const [selected, setSelected] = useState<string | null>(null);
-  const month = report.months.find((item) => item.month === (selected ?? report.months[0]?.month)) ?? null;
-  const earned = (item: MonthReport) => item.channelCents ?? item.trackedCents;
-  const peak = Math.max(1, ...report.months.map((item) => Math.abs(earned(item))));
+  const [editorFilter, setEditorFilter] = useState("all");
+  const scope =
+    oversee && (editorFilter === "all" || editorFilter === "unclaimed" || roster.some((editor) => editor.id === editorFilter))
+      ? editorFilter
+      : "all";
+  const monthList = useRef<HTMLUListElement>(null);
+  const month = report.months.find((item) => item.month === selected) ?? report.months[0] ?? null;
+  const totals = useMemo(() => scopedTotals(report, scope), [report, scope]);
+  const amountOf = (item: MonthReport) => earnedFor(item, scope);
+  const peak = Math.max(1, ...report.months.map((item) => Math.abs(amountOf(item))));
+  const year = pacificMonth()?.slice(0, 4) ?? "";
+  const yearLines = useMemo(() => linesForYear(report, year, scope, oversee, roster, config.editors), [config.editors, oversee, report, roster, scope, year]);
 
   const download = () => {
     const file = new Blob([moneyCsv(report)], { type: "text/csv" });
@@ -25,6 +48,20 @@ const Money: React.FC = () => {
     link.download = `${config.channel.name.replace(/\s+/g, "-").toLowerCase()}-money.csv`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const onMonthKey = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const index = report.months.findIndex((item) => item.month === month?.month);
+    if (index < 0) return;
+    // The list is newest first, so left steps toward the older month.
+    const next = report.months[index + (event.key === "ArrowLeft" ? 1 : -1)];
+    if (!next) return;
+    setSelected(next.month);
+    const button = monthList.current?.querySelector<HTMLButtonElement>(`[data-month="${next.month}"]`);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "nearest" });
   };
 
   return (
@@ -48,11 +85,27 @@ const Money: React.FC = () => {
         </GlassButton>
       </div>
 
+      {oversee ? (
+        <Tabs
+          value={scope}
+          onChange={setEditorFilter}
+          items={[
+            { id: "all", label: "All" },
+            ...roster.map((editor) => ({ id: editor.id, label: editorLabel(editor, config.editors) })),
+            { id: "unclaimed", label: "Unclaimed" },
+          ]}
+        />
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label={report.thisMonth?.partial ? "This month so far" : "This month"} value={formatMoney(report.thisMonth ? earned(report.thisMonth) : 0)} />
-        <StatCard label="Last full month" value={formatMoney(report.lastFullMonth ? earned(report.lastFullMonth) : 0)} detail={report.lastFullMonth ? monthLabel(report.lastFullMonth.month) : "None yet"} />
-        <StatCard label="All time" value={formatMoney(report.allTimeCents)} detail={report.averageFullCents !== null ? `${formatMoney(report.averageFullCents)} average full month` : undefined} />
-        <StatCard label="Best full month" value={report.best ? formatMoney(earned(report.best)) : "—"} detail={report.best ? monthLabel(report.best.month) : "Needs a finished month"} />
+        <StatCard label={report.thisMonth?.partial ? "This month so far" : "This month"} value={formatMoney(totals.thisMonthCents)} />
+        <StatCard label="Last full month" value={formatMoney(totals.lastFullCents)} detail={report.lastFullMonth ? monthLabel(report.lastFullMonth.month) : "None yet"} />
+        <StatCard label="All time" value={formatMoney(totals.allTimeCents)} detail={totals.averageFullCents !== null ? `${formatMoney(totals.averageFullCents)} average full month` : undefined} />
+        <StatCard
+          label="Best full month"
+          value={totals.best ? formatMoney(earnedFor(totals.best, scope)) : "—"}
+          detail={totals.best ? monthLabel(totals.best.month) : "Needs a finished month"}
+        />
       </div>
 
       {report.months.length === 0 ? (
@@ -64,18 +117,35 @@ const Money: React.FC = () => {
         <div className="mt-8 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
           <section className="liquid-glass-card p-5">
             <h2 className="text-lg font-bold text-gray-900">By month</h2>
-            <ul className="mt-4 space-y-2">
+            <ul
+              ref={monthList}
+              tabIndex={0}
+              aria-label="Months"
+              onKeyDown={onMonthKey}
+              className="mt-4 space-y-2 rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900"
+            >
               {report.months.map((item) => {
-                const amount = earned(item);
+                const amount = amountOf(item);
                 const width = Math.max(2, Math.round((Math.abs(amount) / peak) * 100));
                 const active = item.month === month?.month;
+                const delta = monthDelta(report.months, item, scope);
                 return (
                   <li key={item.month}>
-                    <button type="button" onClick={() => setSelected(item.month)} className={`w-full rounded-md px-2 py-1.5 text-left ${active ? "bg-gray-100" : "hover:bg-gray-50"}`}>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-month={item.month}
+                      aria-current={active ? "true" : undefined}
+                      onClick={() => setSelected(item.month)}
+                      className={`w-full rounded-md px-2 py-1.5 text-left ${active ? "bg-gray-100" : "hover:bg-gray-50"}`}
+                    >
                       <span className="flex items-baseline justify-between gap-3 text-sm">
                         <span className="font-semibold text-gray-900">{monthLabel(item.month, item.partial)}</span>
                         <span className={amount < 0 ? "font-bold text-red-700" : "font-bold text-gray-900"}>{formatMoney(amount)}</span>
                       </span>
+                      {delta ? (
+                        <span className={`mt-0.5 block text-xs ${delta.cents < 0 ? "text-red-700" : "text-gray-500"}`}>{formatMonthChange(delta)}</span>
+                      ) : null}
                       <span className="mt-1 block h-1.5 rounded-full bg-gray-100">
                         <span className={`block h-1.5 rounded-full ${amount < 0 ? "bg-red-400" : "bg-gray-900"}`} style={{ width: `${width}%` }} />
                       </span>
@@ -85,7 +155,7 @@ const Money: React.FC = () => {
               })}
             </ul>
           </section>
-          {month ? <MonthDetail month={month} oversee={oversee} /> : null}
+          {month ? <MonthDetail month={month} oversee={oversee} shorts={shortsFor(month, scope)} year={year} yearLines={yearLines} /> : null}
         </div>
       )}
 
@@ -94,7 +164,56 @@ const Money: React.FC = () => {
   );
 };
 
-function MonthDetail({ month, oversee }: { month: MonthReport; oversee: boolean }) {
+function linesForYear(
+  report: ReturnType<typeof buildMoney>,
+  year: string,
+  scope: string,
+  oversee: boolean,
+  roster: ReturnType<typeof editorRoster>,
+  configured: Parameters<typeof editorLabel>[1]
+): YearLine[] {
+  const totals = yearTotals(report, year);
+  const nameOf = (id: string, fallback: string) => {
+    const person = roster.find((editor) => editor.id === id);
+    return person ? editorLabel(person, configured) : fallback;
+  };
+  if (scope === "unclaimed") return [{ id: "unclaimed", name: "Unclaimed", cents: totals.unclaimedCents }];
+  if (scope !== "all") {
+    const found = totals.editors.find((editor) => editor.id === scope);
+    return [{ id: scope, name: nameOf(scope, found?.name ?? "Editor"), cents: found?.cents ?? 0 }];
+  }
+  const seen = new Set<string>();
+  const lines: YearLine[] = [];
+  const add = (id: string, name: string, cents: number) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    lines.push({ id, name, cents });
+  };
+  if (oversee) {
+    for (const editor of roster) {
+      const found = totals.editors.find((line) => line.id === editor.id);
+      add(editor.id, editorLabel(editor, configured), found?.cents ?? 0);
+    }
+  }
+  for (const editor of totals.editors) add(editor.id, nameOf(editor.id, editor.name), editor.cents);
+  lines.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+  if (totals.unclaimedCents) lines.push({ id: "unclaimed", name: "Unclaimed", cents: totals.unclaimedCents });
+  return lines;
+}
+
+function MonthDetail({
+  month,
+  oversee,
+  shorts,
+  year,
+  yearLines,
+}: {
+  month: MonthReport;
+  oversee: boolean;
+  shorts: MonthReport["shorts"];
+  year: string;
+  yearLines: YearLine[];
+}) {
   const change = month.channelCents !== null && month.trackedCents !== month.channelCents;
   return (
     <section className="liquid-glass-card p-5">
@@ -134,16 +253,29 @@ function MonthDetail({ month, oversee }: { month: MonthReport; oversee: boolean 
         </p>
       ) : null}
       {change && oversee ? <p className="mt-2 text-xs text-gray-500">YouTube's channel total and the shorts in this log differ by {formatMoney(month.gapCents ?? 0)}.</p> : null}
-      {month.shorts.length ? (
+      {shorts.length ? (
         <div className="mt-4 border-t border-gray-200 pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Shorts that earned</p>
           <ul className="mt-2 space-y-1 text-sm">
-            {month.shorts.slice(0, 8).map((video) => (
+            {shorts.slice(0, 8).map((video) => (
               <li key={video.id} className="flex justify-between gap-3">
                 <span className="truncate text-gray-700">
                   {video.title} <span className="text-gray-400">· {video.editorName}</span>
                 </span>
                 <span className="shrink-0 font-semibold text-gray-900">{formatMoney(video.cents)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {yearLines.length ? (
+        <div className="mt-4 border-t border-gray-200 pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{year ? `${year} to date` : "This year"}</p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {yearLines.map((line) => (
+              <li key={line.id} className="flex justify-between gap-3">
+                <span className="text-gray-700">{line.name}</span>
+                <span className="font-semibold text-gray-900">{formatMoney(line.cents)}</span>
               </li>
             ))}
           </ul>

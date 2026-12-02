@@ -1,3 +1,4 @@
+import { formatMoney } from "./format";
 import { editorLabel, editorRoster } from "./stats";
 import { ChannelFinance, Person, VideoRecord } from "../types";
 
@@ -27,7 +28,34 @@ export interface EarningShort {
   id: string;
   title: string;
   editorName: string;
+  /** Empty when the short has no editor. */
+  editorId: string;
   cents: number;
+}
+
+/** "all" is the channel, "unclaimed" is shorts with no editor, anything else is an editor id. */
+export type MoneyScope = string;
+
+export interface MonthDelta {
+  cents: number;
+  /** Null when the prior month earned 0, so a percent would not mean anything. */
+  percent: number | null;
+  /** False when this month is still partial and the prior month is a full one. */
+  comparable: boolean;
+}
+
+export interface YearLine {
+  id: string;
+  name: string;
+  cents: number;
+}
+
+export interface ScopedTotals {
+  thisMonthCents: number;
+  lastFullCents: number;
+  allTimeCents: number;
+  averageFullCents: number | null;
+  best: MonthReport | null;
 }
 
 export interface MonthReport {
@@ -94,7 +122,13 @@ export function buildMoney(videos: VideoRecord[], finance: ChannelFinance | null
       if (!cents) continue;
       const row = bucket(month);
       row.trackedCents += cents;
-      row.shorts.push({ id: video.id, title: video.title, editorName: video.editorName || "Unclaimed", cents });
+      row.shorts.push({
+        id: video.id,
+        title: video.title,
+        editorName: video.editorName || "Unclaimed",
+        editorId: video.editorEmail ? video.editorId : "",
+        cents,
+      });
       if (!video.editorEmail) {
         row.unclaimedCents += cents;
         row.unclaimedVideos += 1;
@@ -136,6 +170,97 @@ export function buildMoney(videos: VideoRecord[], finance: ChannelFinance | null
     best: full.reduce<MonthReport | null>((top, month) => (top && earned(top) >= earned(month) ? top : month), null),
     manualLifetimeCents: videos.filter((video) => video.revenueSource !== "youtube").reduce((sum, video) => sum + video.revenueCents, 0),
     trackedLifetimeCents: months.reduce((sum, month) => sum + month.trackedCents, 0),
+  };
+}
+
+function previousMonthKey(month: string): string | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!match) return null;
+  const monthNumber = Number(match[2]);
+  if (monthNumber < 1 || monthNumber > 12) return null;
+  const date = new Date(Date.UTC(Number(match[1]), monthNumber - 2, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Channel total for "all", otherwise that editor's or the unclaimed shorts. */
+export function earnedFor(month: MonthReport, scope: MoneyScope): number {
+  if (scope === "all") return month.channelCents ?? month.trackedCents;
+  if (scope === "unclaimed") return month.unclaimedCents;
+  return month.editors.find((editor) => editor.id === scope)?.cents ?? 0;
+}
+
+/** Change against the previous calendar month. Nothing when that month is missing. */
+export function monthDelta(months: MonthReport[], month: MonthReport, scope: MoneyScope): MonthDelta | null {
+  const priorKey = previousMonthKey(month.month);
+  const prior = priorKey ? months.find((item) => item.month === priorKey) : undefined;
+  if (!prior) return null;
+  const priorCents = earnedFor(prior, scope);
+  const cents = earnedFor(month, scope) - priorCents;
+  return {
+    cents,
+    percent: priorCents === 0 ? null : (cents / priorCents) * 100,
+    comparable: !(month.partial && !prior.partial),
+  };
+}
+
+export function formatMonthChange(delta: MonthDelta): string {
+  const amount = `${delta.cents > 0 ? "+" : ""}${formatMoney(delta.cents)}`;
+  const rounded = delta.percent === null ? null : Math.round(delta.percent);
+  const percent = rounded === null ? "" : ` · ${rounded > 0 ? "+" : ""}${rounded}%`;
+  const note = delta.comparable ? "" : " · not comparable to a full month";
+  return `${amount}${percent}${note}`;
+}
+
+export function shortsFor(month: MonthReport, scope: MoneyScope): EarningShort[] {
+  if (scope === "all") return month.shorts;
+  if (scope === "unclaimed") return month.shorts.filter((short) => short.editorId === "");
+  return month.shorts.filter((short) => short.editorId === scope);
+}
+
+/**
+ * Each editor's cents in `year` (a Pacific YYYY). Editors who only earned in other years are included at 0.
+ * Unclaimed is separate so it is not treated as an editor.
+ */
+export function yearTotals(report: MoneyReport, year: string): { editors: YearLine[]; unclaimedCents: number } {
+  const editors = new Map<string, YearLine>();
+  let unclaimedCents = 0;
+  for (const month of report.months) {
+    const inYear = month.month.slice(0, 4) === year;
+    if (inYear) unclaimedCents += month.unclaimedCents;
+    for (const editor of month.editors) {
+      const existing = editors.get(editor.id);
+      if (existing) {
+        if (inYear) existing.cents += editor.cents;
+      } else {
+        editors.set(editor.id, { id: editor.id, name: editor.name, cents: inYear ? editor.cents : 0 });
+      }
+    }
+  }
+  return {
+    editors: Array.from(editors.values()).sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name)),
+    unclaimedCents,
+  };
+}
+
+/** Same channel totals when scope is "all". Other scopes use that slice of each month. */
+export function scopedTotals(report: MoneyReport, scope: MoneyScope): ScopedTotals {
+  const amount = (month: MonthReport) => earnedFor(month, scope);
+  if (scope === "all") {
+    return {
+      thisMonthCents: report.thisMonth ? amount(report.thisMonth) : 0,
+      lastFullCents: report.lastFullMonth ? amount(report.lastFullMonth) : 0,
+      allTimeCents: report.allTimeCents,
+      averageFullCents: report.averageFullCents,
+      best: report.best,
+    };
+  }
+  const full = report.months.filter((month) => !month.partial);
+  return {
+    thisMonthCents: report.thisMonth ? amount(report.thisMonth) : 0,
+    lastFullCents: report.lastFullMonth ? amount(report.lastFullMonth) : 0,
+    allTimeCents: report.months.reduce((sum, month) => sum + amount(month), 0),
+    averageFullCents: full.length ? Math.round(full.reduce((sum, month) => sum + amount(month), 0) / full.length) : null,
+    best: full.reduce<MonthReport | null>((top, month) => (top && amount(top) >= amount(month) ? top : month), null),
   };
 }
 
