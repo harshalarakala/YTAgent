@@ -1,0 +1,192 @@
+import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { activePeople } from "../config/defaults";
+import { useDashboard } from "../context/DashboardContext";
+import { DashboardConfig, Person } from "../types";
+import { Field, GlassButton, PageIntro } from "./ui";
+
+const Settings: React.FC = () => {
+  const { config, saveConfig } = useDashboard();
+  const [draft, setDraft] = useState<DashboardConfig>(config);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(config);
+  }, [config]);
+
+  const updatePerson = (kind: "editors" | "partners", id: string, patch: Partial<Person>) => {
+    setDraft((current) => ({
+      ...current,
+      [kind]: current[kind].map((person) => (person.id === id ? { ...person, ...patch } : person)),
+    }));
+  };
+
+  const addPerson = (kind: "editors" | "partners") => {
+    const label = kind === "editors" ? "Editor" : "Partner";
+    setDraft((current) => ({
+      ...current,
+      [kind]: [
+        ...current[kind],
+        { id: crypto.randomUUID(), name: `New ${label.toLowerCase()}`, email: "", active: true },
+      ],
+    }));
+  };
+
+  const removePerson = (kind: "editors" | "partners", id: string) => {
+    setDraft((current) => ({
+      ...current,
+      [kind]: current[kind].filter((person) => person.id !== id),
+    }));
+  };
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await saveConfig({
+        ...draft,
+        cadence: {
+          shortsPerEditorPerDay: Math.max(0, Math.round(Number(draft.cadence.shortsPerEditorPerDay) || 0)),
+        },
+      });
+      toast.success("Dashboard settings saved");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activeEditors = activePeople(draft.editors).length;
+  const activePartners = activePeople(draft.partners).length;
+
+  return (
+    <form onSubmit={save}>
+      <PageIntro
+        eyebrow="Settings"
+        title={draft.channel.name}
+        body="Editor count, partner count, and the daily short pace are stored here. The rest of the dashboard reads this record."
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="liquid-glass-card space-y-3 p-5">
+          <h2 className="text-lg font-bold text-gray-900">Channel</h2>
+          <Field label="Name">
+            <input
+              className="field-input"
+              value={draft.channel.name}
+              onChange={(event) => setDraft({ ...draft, channel: { ...draft.channel, name: event.target.value } })}
+            />
+          </Field>
+          <Field label="Channel id">
+            <input
+              className="field-input"
+              value={draft.channel.channelId}
+              onChange={(event) => setDraft({ ...draft, channel: { ...draft.channel, channelId: event.target.value } })}
+            />
+          </Field>
+          <Field label="Channel URL">
+            <input
+              className="field-input"
+              value={draft.channel.url}
+              onChange={(event) => setDraft({ ...draft, channel: { ...draft.channel, url: event.target.value } })}
+            />
+          </Field>
+        </section>
+
+        <section className="liquid-glass-card space-y-3 p-5">
+          <h2 className="text-lg font-bold text-gray-900">Pace</h2>
+          <Field label="Shorts per editor per day">
+            <input
+              className="field-input"
+              type="number"
+              min={0}
+              value={draft.cadence.shortsPerEditorPerDay}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  cadence: { shortsPerEditorPerDay: Number(event.target.value) },
+                })
+              }
+            />
+          </Field>
+          <p className="text-sm text-gray-600">
+            {activeEditors} active {activeEditors === 1 ? "editor" : "editors"} × {draft.cadence.shortsPerEditorPerDay || 0} ={" "}
+            {activeEditors * (Number(draft.cadence.shortsPerEditorPerDay) || 0)}{" "}
+            {activeEditors * (Number(draft.cadence.shortsPerEditorPerDay) || 0) === 1 ? "short" : "shorts"} a day.{" "}
+            {activePartners} active {activePartners === 1 ? "partner" : "partners"}.
+          </p>
+        </section>
+      </div>
+
+      <PeopleEditor
+        title={`Editors (${activeEditors} active)`}
+        people={draft.editors}
+        onAdd={() => addPerson("editors")}
+        onChange={(id, patch) => updatePerson("editors", id, patch)}
+        onRemove={(id) => removePerson("editors", id)}
+      />
+      <PeopleEditor
+        title={`Partners (${activePartners} active)`}
+        people={draft.partners}
+        onAdd={() => addPerson("partners")}
+        onChange={(id, patch) => updatePerson("partners", id, patch)}
+        onRemove={(id) => removePerson("partners", id)}
+      />
+
+      <div className="mt-4">
+        <GlassButton tone="primary" type="submit" disabled={saving}>
+          {saving ? "Saving" : "Save settings"}
+        </GlassButton>
+      </div>
+    </form>
+  );
+};
+
+function PeopleEditor({
+  title,
+  people,
+  onAdd,
+  onChange,
+  onRemove,
+}: {
+  title: string;
+  people: Person[];
+  onAdd: () => void;
+  onChange: (id: string, patch: Partial<Person>) => void;
+  onRemove: (id: string) => void;
+}) {
+  return (
+    <section className="liquid-glass-card mt-4 p-5">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+        <GlassButton type="button" onClick={onAdd}>
+          Add
+        </GlassButton>
+      </div>
+      <div className="space-y-3">
+        {people.map((person) => (
+          <div key={person.id} className="grid gap-2 rounded-lg border border-gray-200 p-3 md:grid-cols-[1fr_1.4fr_auto_auto]">
+            <input className="field-input" value={person.name} onChange={(event) => onChange(person.id, { name: event.target.value })} />
+            <input
+              className="field-input"
+              type="email"
+              placeholder="Google account email"
+              value={person.email}
+              onChange={(event) => onChange(person.id, { email: event.target.value })}
+            />
+            <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">
+              <input type="checkbox" checked={person.active} onChange={(event) => onChange(person.id, { active: event.target.checked })} />
+              Active
+            </label>
+            <GlassButton type="button" tone="danger" onClick={() => onRemove(person.id)}>
+              Remove
+            </GlassButton>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default Settings;
