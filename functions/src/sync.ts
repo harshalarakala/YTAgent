@@ -167,14 +167,20 @@ export async function syncYouTube(): Promise<SyncSummary> {
     await linkWriter.close();
     summary.linked = linked.size;
 
+    const writer = db.bulkWriter();
+    const now = new Date().toISOString();
     const byVideoId = new Map<string, QueryDocumentSnapshot>();
     for (const doc of docs) {
       const videoId = linked.get(doc.id) ?? doc.get("youtube.videoId");
-      if (typeof videoId === "string" && videoId) byVideoId.set(videoId, doc);
+      if (typeof videoId !== "string" || !videoId) continue;
+      const kept = byVideoId.get(videoId);
+      if (kept) {
+        writer.update(doc.ref, { "youtube.uploadError": `Linked to another record too (${kept.get("title") ?? kept.id}). Clear one of the links.`, "youtube.syncedAt": now });
+        continue;
+      }
+      byVideoId.set(videoId, doc);
     }
 
-    const writer = db.bulkWriter();
-    const now = new Date().toISOString();
     let earliest = new Date();
     const publishedAtById = new Map<string, string | null>();
     for (const batch of chunk([...byVideoId.keys()], 50)) {

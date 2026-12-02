@@ -16,7 +16,7 @@ import {
 } from "../lib/format";
 import { compareNewest, editorLabel, editorRoster, runningViewsByVideo } from "../lib/stats";
 import { deleteVideo, updateVideoFields } from "../services/dashboardService";
-import { parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
+import { linkedElsewhere, parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { VideoRecord, VideoStatus } from "../types";
 import { EmptyState, Field, GlassButton, PageIntro, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs } from "./ui";
 
@@ -136,6 +136,7 @@ function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runnin
 }
 
 function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void }) {
+  const { videos } = useDashboard();
   const [title, setTitle] = useState(video.title);
   const [views, setViews] = useState(String(video.views));
   const [revenue, setRevenue] = useState(centsToDollarInput(video.revenueCents));
@@ -159,6 +160,11 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
     const videoId = youtubeLink.trim() ? parseYouTubeVideoId(youtubeLink) : null;
     if (!posting && youtubeLink.trim() && !videoId) {
       toast.error("That doesn't look like a YouTube link or video id.");
+      return;
+    }
+    const other = videoId ? linkedElsewhere(videos, video, videoId) : null;
+    if (!posting && other) {
+      toast.error(`Already linked to ${other.title}`);
       return;
     }
 

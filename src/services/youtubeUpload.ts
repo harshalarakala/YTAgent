@@ -61,9 +61,16 @@ export async function queueYouTubeUpload(video: VideoRecord, config: DashboardCo
   });
 }
 
-export async function linkPostedVideo(video: VideoRecord, linkOrId: string, uploadDate: string | null): Promise<void> {
+/** Another record already linked to `videoId`, which would double count its views and revenue. */
+export function linkedElsewhere(videos: VideoRecord[], video: VideoRecord, videoId: string): VideoRecord | null {
+  return videos.find((other) => other.id !== video.id && other.youtube.videoId === videoId) ?? null;
+}
+
+export async function linkPostedVideo(video: VideoRecord, linkOrId: string, uploadDate: string | null, videos: VideoRecord[]): Promise<void> {
   const videoId = parseYouTubeVideoId(linkOrId);
   if (!videoId) throw new Error("That doesn't look like a YouTube link or video id.");
+  const other = linkedElsewhere(videos, video, videoId);
+  if (other) throw new Error(`Already linked to ${other.title}`);
   await updateVideoFields(video.id, {
     status: "uploaded",
     uploadDate: uploadDate ?? video.uploadDate ?? new Date().toISOString(),

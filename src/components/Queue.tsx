@@ -306,7 +306,7 @@ function ReviewForm({ video }: { video: VideoRecord }) {
 }
 
 function UploadControls({ video }: { video: VideoRecord }) {
-  const { config, youtubeStatus } = useDashboard();
+  const { config, videos, youtubeStatus } = useDashboard();
   const [privacy, setPrivacy] = useState<YouTubePrivacy>(video.youtube.privacyStatus ?? "public");
   const [publishAt, setPublishAt] = useState("");
   const [title, setTitle] = useState(video.youtube.title ?? video.title);
@@ -439,7 +439,7 @@ function UploadControls({ video }: { video: VideoRecord }) {
         </div>
         <GlassButton
           disabled={busy !== null || !link.trim()}
-          onClick={() => run("link", () => linkPostedVideo(video, link, dateInputToIso(uploadDate)), "Linked to YouTube", fallback)}
+          onClick={() => run("link", () => linkPostedVideo(video, link, dateInputToIso(uploadDate), videos), "Linked to YouTube", fallback)}
         >
           {busy === "link" ? "Saving" : "Save link"}
         </GlassButton>
