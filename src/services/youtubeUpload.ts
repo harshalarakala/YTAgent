@@ -7,19 +7,21 @@ export const DEFAULT_DESCRIPTION = "#shorts #trivia #rpmtrivia";
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
-/** Accepts a bare id or any youtube.com/shorts, watch, youtu.be, embed, or live link. */
+/** Accepts a bare id or any youtube.com/shorts, watch, youtu.be, embed, live, Studio, or nocookie embed link. */
 export function parseYouTubeVideoId(input: string): string | null {
   const value = input.trim();
   if (!value) return null;
   if (VIDEO_ID.test(value)) return value;
   try {
-    const url = new URL(value.startsWith("http") ? value : `https://${value}`);
+    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
     const host = url.hostname.replace(/^(www\.|m\.)/, "");
-    if (host === "youtu.be") return matchId(url.pathname.slice(1));
+    const [, kind, id] = url.pathname.split("/");
+    if (host === "youtu.be") return matchId(kind);
+    if (host === "studio.youtube.com") return kind === "video" ? matchId(id) : null;
+    if (host === "youtube-nocookie.com") return kind === "embed" ? matchId(id) : null;
     if (host !== "youtube.com" && host !== "music.youtube.com") return null;
     const fromQuery = url.searchParams.get("v");
     if (fromQuery) return matchId(fromQuery);
-    const [, kind, id] = url.pathname.split("/");
     return ["shorts", "embed", "live", "v"].includes(kind) ? matchId(id) : null;
   } catch {
     return null;
