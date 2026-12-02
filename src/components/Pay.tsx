@@ -56,7 +56,7 @@ const Pay: React.FC = () => {
   return (
     <WorkSection
       title="Pay"
-      body={oversee ? "Earned, paid, and still owed." : "What you've earned, what's been paid, and what's still owed."}
+      body=""
       action={
         <GlassButton onClick={download} disabled={!lines.length}>
           Download CSV

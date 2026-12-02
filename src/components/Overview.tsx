@@ -24,11 +24,7 @@ const Overview: React.FC = () => {
 
   return (
     <div>
-      <p className="text-sm text-gray-600">
-        {oversee ? "The queue, every short, and pay." : "Your queue, your shorts, and your pay."}
-      </p>
-
-      <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <div className="flex items-baseline gap-2">
           <dt className="text-gray-500">Money earned</dt>
           <dd className="font-semibold text-gray-900">{formatMoney(totals.revenueCents)}</dd>

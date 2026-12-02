@@ -81,7 +81,7 @@ export const ytagentPostQueuedShort = onDocumentUpdated(
         requestBody: {
           snippet: {
             title: cleanTitle(after.youtube?.title, String(after.title ?? "RPM Trivia")),
-            description: cleanDescription(after.youtube?.description ?? "#shorts"),
+            description: cleanDescription(after.youtube?.description ?? ""),
             categoryId: "24",
           },
           status: {

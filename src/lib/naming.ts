@@ -7,10 +7,6 @@ export const POST_SLOTS = [
   { hour: 21, minute: 46 },
 ] as const;
 
-/** The only RPM Trivia description written as prose. Recent shorts leave the description empty. */
-export const STYLE_DESCRIPTION =
-  "These are some of the wildest custom options ever offered by elite car brands. From solid gold accents to buying a whole extra matching sports car right from the factory, these upgrades cost a fortune without adding any actual performance.";
-
 interface ZonedParts {
   year: number;
   month: number;
@@ -98,7 +94,7 @@ export function nextOpenSlot(now: Date, taken: Iterable<string>): PublishSlot | 
   return upcomingSlots(now).find((slot) => !used.has(slot.key)) ?? null;
 }
 
-export function parseCopy(raw: string): { title: string; description: string } | null {
+export function parseCopy(raw: string): { title: string } | null {
   const text = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -110,11 +106,9 @@ export function parseCopy(raw: string): { title: string; description: string } |
     return null;
   }
   if (!value || typeof value !== "object") return null;
-  const record = value as { title?: unknown; description?: unknown };
-  const title = cleanTitle(record.title);
-  const description = cleanDescription(record.description);
-  if (!title || !description || /your queries/i.test(description)) return null;
-  return { title, description };
+  const title = cleanTitle((value as { title?: unknown }).title);
+  if (!title) return null;
+  return { title };
 }
 
 export function cleanTitle(value: unknown): string {
@@ -123,11 +117,4 @@ export function cleanTitle(value: unknown): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 100);
-}
-
-export function cleanDescription(value: unknown): string {
-  return String(value ?? "")
-    .replace(/[<>]/g, "")
-    .trim()
-    .slice(0, 5000);
 }

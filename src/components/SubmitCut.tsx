@@ -81,7 +81,7 @@ const SubmitCut: React.FC = () => {
   };
 
   return (
-    <WorkSection title="Submit a final cut" body={`Upload a finished short for ${config.channel.name}.`}>
+    <WorkSection title="Submit a final cut" body="">
       <form onSubmit={submit} className="max-w-2xl space-y-4">
         {!lockedEditor && (
           <Field label="Editor">

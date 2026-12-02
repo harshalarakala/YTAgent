@@ -21,12 +21,9 @@ test("a summer slot uses Eastern daylight time", () => {
   expect(slotKey(new Date(slot.publishAt))).toBe(slot.key);
 });
 
-test("a model reply becomes a title and a two-part description", () => {
-  const copy = parseCopy('Sure\n```json\n{"title":"He DROVE a TANK to WORK!","description":"A man commuted in a surplus tank. The city had to let him through."}\n```');
-  expect(copy).toEqual({
-    title: "He DROVE a TANK to WORK!",
-    description: "A man commuted in a surplus tank. The city had to let him through.",
-  });
-  expect(parseCopy('{"title":"Hi","description":"Your Queries:- tank"}')).toBeNull();
+test("a model reply becomes a title", () => {
+  const copy = parseCopy('Sure\n```json\n{"title":"He DROVE a TANK to WORK!"}\n```');
+  expect(copy).toEqual({ title: "He DROVE a TANK to WORK!" });
+  expect(parseCopy('{"description":"A sentence."}')).toBeNull();
   expect(parseCopy("not json")).toBeNull();
 });

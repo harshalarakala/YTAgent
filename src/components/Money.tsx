@@ -72,10 +72,7 @@ const Money: React.FC = () => {
 
   return (
     <div>
-      <PageIntro
-        title="Money"
-        body={oversee ? "What the channel earned each month, and who it belongs to." : "What your shorts earned each month."}
-      />
+      <PageIntro title="Money" />
 
       <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
         <GlassButton onClick={download} disabled={!report.months.length}>
@@ -245,7 +242,6 @@ function MonthDetail({
   return (
     <section className="liquid-glass-card p-5">
       <h2 className="text-lg font-bold text-gray-900">{monthLabel(month.month, month.partial)}</h2>
-      {month.partial ? <p className="mt-1 text-sm text-gray-600">This month is still open, and the last two days usually are not in yet.</p> : null}
       {oversee && month.views !== null ? (
         <p className="mt-2 text-sm text-gray-600">
           {formatViews(month.views)} views
@@ -280,9 +276,6 @@ function MonthDetail({
           </li>
         ) : null}
       </ul>
-      {month.manualPostedCents ? (
-        <p className="mt-4 text-sm text-gray-600">{formatMoney(month.manualPostedCents)} typed in by hand is not in the month total.</p>
-      ) : null}
       {shorts.length ? (
         <div className="mt-4 border-t border-gray-200 pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Shorts that earned</p>

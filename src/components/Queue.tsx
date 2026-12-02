@@ -17,7 +17,7 @@ import {
   updateVideo,
   updateVideoFields,
 } from "../services/dashboardService";
-import { DEFAULT_DESCRIPTION, linkPostedVideo, queueYouTubeUpload } from "../services/youtubeUpload";
+import { linkPostedVideo, queueYouTubeUpload } from "../services/youtubeUpload";
 import { InspirationRecord, Person, ReviewState, Role, VideoRecord, YouTubePrivacy } from "../types";
 import { EmptyState, Field, GlassButton, InspirationBadge, ReviewBadge, StatusBadge, Tabs, WorkSection } from "./ui";
 
@@ -37,15 +37,8 @@ const Queue: React.FC = () => {
   const openLinks = (id: string) => inspirations.filter((item) => item.editorId === id && isOpenLink(item)).length;
   const waitingCuts = (id: string) => videos.filter((video) => video.editorId === id && isWaitingToPost(video)).length;
 
-  const body =
-    role === "owner"
-      ? "Send links, review cuts, and post them."
-      : role === "management_partner"
-        ? "Review each editor's links and cuts."
-        : "Your links and cuts waiting to post.";
-
   return (
-    <WorkSection title={role === "editor" ? "Your queue" : "Queues"} body={body}>
+    <WorkSection title={role === "editor" ? "Your queue" : "Queues"} body="">
       {editors.length === 0 ? (
         <p className="text-gray-600">
           {role === "editor" ? "Your email is not attached to an active editor yet." : "Add an active editor in Settings to start a queue."}
@@ -317,7 +310,6 @@ function UploadControls({ video }: { video: VideoRecord }) {
   const [privacy, setPrivacy] = useState<YouTubePrivacy>(video.youtube.privacyStatus ?? "public");
   const [publishAt, setPublishAt] = useState("");
   const [title, setTitle] = useState(video.youtube.title ?? video.title);
-  const [description, setDescription] = useState(video.youtube.description ?? DEFAULT_DESCRIPTION);
   const [link, setLink] = useState("");
   const [uploadDate, setUploadDate] = useState(todayInputValue());
   const { busy, run } = useAsyncAction();
@@ -362,10 +354,10 @@ function UploadControls({ video }: { video: VideoRecord }) {
           privacyStatus: privacy,
           publishAt: scheduled ? scheduled.toISOString() : null,
           title,
-          description,
+          description: "",
           writeCopy,
         }),
-      writeCopy ? "Writing the title and description" : "Posting to YouTube",
+      writeCopy ? "Writing the title" : "Posting to YouTube",
       fallback
     );
   };
@@ -374,7 +366,7 @@ function UploadControls({ video }: { video: VideoRecord }) {
     return (
       <div className="mt-4 text-sm text-gray-700">
         <p className="font-semibold text-gray-900">
-          {stuck ? "This upload looks stuck" : writing ? "Writing the title and description…" : uploading ? "Uploading to YouTube…" : "Waiting to upload…"}
+          {stuck ? "This upload looks stuck" : writing ? "Writing the title…" : uploading ? "Uploading to YouTube…" : "Waiting to upload…"}
         </p>
         <p className="mt-1">
           {stuck
@@ -401,9 +393,6 @@ function UploadControls({ video }: { video: VideoRecord }) {
       <Field label="YouTube title">
         <input className="field-input" maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} />
       </Field>
-      <Field label="Description">
-        <textarea className="field-input min-h-[64px]" maxLength={5000} value={description} onChange={(event) => setDescription(event.target.value)} />
-      </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Privacy">
           <select className="field-input" value={privacy} onChange={(event) => setPrivacy(event.target.value as YouTubePrivacy)}>
@@ -416,7 +405,7 @@ function UploadControls({ video }: { video: VideoRecord }) {
           <input className="field-input" type="datetime-local" value={publishAt} onChange={(event) => setPublishAt(event.target.value)} />
         </Field>
       </div>
-      <p className="text-sm text-gray-600">Schedule writes the title and description, then uploads. An empty time uses the next 9:35 AM or 9:46 PM ET. Approved shorts are also picked up then.</p>
+      <p className="text-sm text-gray-600">Empty time uses the next 9:35 AM or 9:46 PM ET.</p>
       <div className="flex flex-wrap gap-2">
         <GlassButton tone="primary" disabled={busy !== null || !canPost} onClick={() => send(true)}>
           {busy === "schedule" ? "Sending" : "Schedule"}
@@ -437,7 +426,6 @@ function UploadControls({ video }: { video: VideoRecord }) {
       ) : null}
 
       <div className="space-y-3">
-        <p className="text-sm text-gray-600">Paste a link you posted, or it links by title on the next sync.</p>
         <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
           <Field label="YouTube link">
             <input

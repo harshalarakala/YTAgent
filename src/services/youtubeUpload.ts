@@ -3,8 +3,6 @@ import { DashboardConfig, VideoRecord, YouTubePrivacy, YouTubeSyncSummary } from
 import { updateVideoFields } from "./dashboardService";
 import { functions } from "./firebaseConfig";
 
-export const DEFAULT_DESCRIPTION = "#shorts #trivia #rpmtrivia";
-
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 /** Accepts a bare id or any youtube.com/shorts, watch, youtu.be, embed, live, Studio, or nocookie embed link. */

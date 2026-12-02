@@ -50,14 +50,7 @@ const VideoLog: React.FC = () => {
   const editors = useMemo(() => editorRoster(config.editors, claimed), [claimed, config.editors]);
 
   return (
-    <WorkSection
-      title="Videos"
-      body={
-        role === "editor"
-          ? "Open a short on YouTube, or claim one you made."
-          : "Open a short on YouTube, assign who made it, or mark older ones untracked."
-      }
-    >
+    <WorkSection title="Videos" body="">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <input
           value={query}
@@ -87,8 +80,8 @@ const VideoLog: React.FC = () => {
       {editorId === "untracked" ? <p className="mb-4 max-w-3xl text-sm text-gray-600">{UNTRACKED_NOTE}</p> : null}
       {role === "editor" && editorId === "all" && unclaimed.filter(matches).length > 0 ? (
         <section className="mb-8">
-          <h2 className="mb-1 text-xl font-extrabold text-gray-900">Unclaimed on {config.channel.name}</h2>
-          <p className="mb-3 text-sm text-gray-600">Claim the ones you made. {currentEditor ? "" : "Your editor profile has no email yet, so claiming is off."}</p>
+          <h2 className="mb-3 text-xl font-extrabold text-gray-900">Unclaimed</h2>
+          {currentEditor ? null : <p className="mb-3 text-sm text-gray-600">Your editor profile has no email yet, so claiming is off.</p>}
           <ShortGrid
             videos={[...unclaimed].filter(matches).sort(compareNewest)}
             running={running}

@@ -162,12 +162,12 @@ export function WorkSection({ title, body, action, children }: { title: string; 
   );
 }
 
-export function PageIntro({ eyebrow, title, body }: { eyebrow?: string; title: string; body: string }) {
+export function PageIntro({ eyebrow, title, body }: { eyebrow?: string; title: string; body?: string }) {
   return (
     <header className="mb-6">
       {eyebrow ? <p className="mb-1 text-sm text-gray-500">{eyebrow}</p> : null}
       <h1 className="text-2xl font-semibold text-gray-900">{title}</h1>
-      <p className="mt-1 max-w-2xl text-sm text-gray-600">{body}</p>
+      {body ? <p className="mt-1 max-w-2xl text-sm text-gray-600">{body}</p> : null}
     </header>
   );
 }

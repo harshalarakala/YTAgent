@@ -4,7 +4,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import { connectedClients } from "./youtubeClient";
 import { DATABASE, db, REGION, SECRETS, VIDEOS } from "./shared";
-import { STYLE_DESCRIPTION, cleanDescription, cleanTitle, nextOpenSlot, parseCopy, slotKey, slotOnDay } from "./namingCore";
+import { cleanTitle, nextOpenSlot, parseCopy, slotKey, slotOnDay } from "./namingCore";
 
 const MODEL_URL = "https://text.pollinations.ai/openai";
 const CAR_ERA_MS = Date.parse("2026-07-01T00:00:00.000Z");
@@ -28,7 +28,6 @@ const FALLBACK_TITLES = [
 
 interface Example {
   title: string;
-  description: string;
 }
 
 function durationSeconds(value: string | null | undefined): number | null {
@@ -41,8 +40,8 @@ function durationSeconds(value: string | null | undefined): number | null {
 
 function isExample(value: unknown): value is Example {
   if (!value || typeof value !== "object") return false;
-  const record = value as { title?: unknown; description?: unknown };
-  return typeof record.title === "string" && typeof record.description === "string";
+  const record = value as { title?: unknown };
+  return typeof record.title === "string";
 }
 
 async function channelExamples(): Promise<Example[]> {
@@ -77,9 +76,8 @@ async function channelExamples(): Promise<Example[]> {
     const published = Date.parse(item?.snippet?.publishedAt ?? "");
     if (!item || seconds === null || seconds > 180 || !Number.isFinite(published) || published < CAR_ERA_MS) continue;
     const title = cleanTitle(item.snippet?.title);
-    const description = cleanDescription(item.snippet?.description);
-    if (!title || /your queries/i.test(description)) continue;
-    fresh.push({ title, description });
+    if (!title) continue;
+    fresh.push({ title });
   }
   if (fresh.length) {
     await EXAMPLES_DOC.set({ updatedAt: new Date().toISOString(), examples: fresh.slice(0, 40) });
@@ -89,20 +87,18 @@ async function channelExamples(): Promise<Example[]> {
 
 function promptFor(subject: string, examples: Example[]): { system: string; user: string } {
   const titles = (examples.length ? examples.map((item) => item.title) : FALLBACK_TITLES).slice(0, 25);
-  const written = examples.find((item) => item.description && !/your queries/i.test(item.description))?.description || STYLE_DESCRIPTION;
   return {
     system: [
-      "You name one RPM Trivia YouTube Short and write its description.",
-      "Titles are one line. Put the surprising word in CAPITALS. They often start with How, Why, Did, He, They, This, or These. No hashtags.",
-      "The description is two plain sentences about this short, like the sample. No hashtags, no keyword list, and no 'Your Queries'.",
+      "You name one RPM Trivia YouTube Short.",
+      "Titles are one line. Put the surprising word in CAPITALS. They often start with How, Why, Did, He, They, This, or These. No hashtags and no description.",
       "Use only the subject. Do not invent a different car, number, or event.",
-      'Reply with JSON only: {"title":"...","description":"..."}',
+      'Reply with JSON only: {"title":"..."}',
     ].join(" "),
-    user: ["Recent titles:", ...titles.map((title) => `- ${title}`), "", "Description to match:", written, "", "Subject:", subject].join("\n"),
+    user: ["Recent titles:", ...titles.map((title) => `- ${title}`), "", "Subject:", subject].join("\n"),
   };
 }
 
-async function writeCopy(subject: string, examples: Example[]): Promise<{ title: string; description: string }> {
+async function writeCopy(subject: string, examples: Example[]): Promise<{ title: string }> {
   const prompt = promptFor(subject, examples);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 55_000);
@@ -130,7 +126,7 @@ async function writeCopy(subject: string, examples: Example[]): Promise<{ title:
   const data = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
   const content = data.choices?.[0]?.message?.content;
   const copy = parseCopy(typeof content === "string" ? content : "");
-  if (!copy) throw new Error("The naming service didn't return a title and description.");
+  if (!copy) throw new Error("The naming service didn't return a title.");
   return copy;
 }
 
@@ -287,7 +283,7 @@ export const ytagentNameQueuedShort = onDocumentUpdated(
       await ref.update({
         status: "queued",
         "youtube.title": copy.title,
-        "youtube.description": copy.description,
+        "youtube.description": "",
         "youtube.publishAt": claimed,
         "youtube.privacyStatus": latest.youtube?.privacyStatus || "public",
         "youtube.uploadState": "queued",
@@ -299,7 +295,7 @@ export const ytagentNameQueuedShort = onDocumentUpdated(
       logger.info("Named short and queued the upload", { record: ref.id, publishAt: claimed });
     } catch (error) {
       logger.error("Naming a short failed", error);
-      const message = error instanceof Error ? error.message : "Could not write the title and description.";
+      const message = error instanceof Error ? error.message : "Could not write the title.";
       await fail(message);
     }
   }

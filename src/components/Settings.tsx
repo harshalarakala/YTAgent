@@ -90,7 +90,6 @@ const Settings: React.FC = () => {
     <form onSubmit={save}>
       <header className="mb-6">
         <h1 className="text-2xl font-semibold text-gray-900">Settings</h1>
-        <p className="mt-1 text-sm text-gray-600">Channel, people, and pace. Save to apply.</p>
       </header>
 
       <div className="mb-4">
@@ -139,7 +138,6 @@ const Settings: React.FC = () => {
 
       <PeopleEditor
         title={`Editors (${activeEditors} active)`}
-        description="Own queue. Per short is dollars; 0 is unset and does not change locked shorts."
         people={draft.editors}
         rateFor={(id) => rates[id] ?? ""}
         onRate={(id, value) => setRates((current) => ({ ...current, [id]: value }))}
@@ -149,7 +147,6 @@ const Settings: React.FC = () => {
       />
       <PeopleEditor
         title={`Management partners (${activePartners} active)`}
-        description="Sees every queue and can review cuts. Cannot post, edit money, or change settings."
         people={draft.managementPartners}
         onAdd={() => addPerson("managementPartners")}
         onChange={(id, patch) => updatePerson("managementPartners", id, patch)}
@@ -168,7 +165,6 @@ const Settings: React.FC = () => {
           <input type="checkbox" checked={testingTools} onChange={(event) => setTestingTools(event.target.checked)} />
           Show testing tools
         </label>
-        <p className="mt-1 text-sm text-gray-600">Preview as another role or with sample data. This device only.</p>
       </section>
     </form>
   );
@@ -206,7 +202,7 @@ function PeopleEditor({
   onRemove,
 }: {
   title: string;
-  description: string;
+  description?: string;
   people: Person[];
   rateFor?: (id: string) => string;
   onRate?: (id: string, value: string) => void;
@@ -220,7 +216,7 @@ function PeopleEditor({
       <div className="mb-1 flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-          <p className="mt-1 text-sm text-gray-600">{description}</p>
+          {description ? <p className="mt-1 text-sm text-gray-600">{description}</p> : null}
         </div>
         <GlassButton onClick={onAdd}>Add</GlassButton>
       </div>
