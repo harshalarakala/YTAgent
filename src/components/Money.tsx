@@ -47,7 +47,7 @@ const Money: React.FC = () => {
   const yearLines = useMemo(() => linesForYear(report, year, scope, oversee, roster, config.editors), [config.editors, oversee, report, roster, scope, year]);
 
   const download = () => {
-    const file = new Blob([moneyCsv(report)], { type: "text/csv" });
+    const file = new Blob([moneyCsv(report, lifetimeFor(videos, "all"))], { type: "text/csv" });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
@@ -104,32 +104,42 @@ const Money: React.FC = () => {
       ) : null}
 
       <div className="mb-4">
-        <StatCard
-          label="Total earned"
-          value={formatMoney(lifetime)}
-          detail={
-            report.months.length && lifetime !== totals.allTimeCents
-              ? `${formatMoney(totals.allTimeCents)} is already split into months. The rest is still on shorts that YouTube has not put in a month.`
-              : "Same total as the main page. It adds up every short."
-          }
-        />
+        <StatCard label="Total earned" value={formatMoney(lifetime)} detail={totalEarnedDetail(lifetime, totals.allTimeCents, scope)} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label={report.thisMonth?.partial ? "This month so far" : "This month"} value={formatMoney(totals.thisMonthCents)} />
-        <StatCard label="Last full month" value={formatMoney(totals.lastFullCents)} detail={report.lastFullMonth ? monthLabel(report.lastFullMonth.month) : "None yet"} />
-        <StatCard label="All time" value={formatMoney(totals.allTimeCents)} detail={totals.averageFullCents !== null ? `${formatMoney(totals.averageFullCents)} average full month` : undefined} />
+      <h2 className="text-lg font-bold text-gray-900">Monthly YouTube figures</h2>
+      <p className="mt-1 text-sm text-gray-600">Each card is a total from YouTube's monthly reports.</p>
+      <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Best full month"
+          label={report.thisMonth?.partial ? "This month so far on YouTube" : "This month on YouTube"}
+          value={formatMoney(totals.thisMonthCents)}
+          detail="YouTube monthly figure"
+        />
+        <StatCard
+          label="Last full month on YouTube"
+          value={formatMoney(totals.lastFullCents)}
+          detail={report.lastFullMonth ? monthLabel(report.lastFullMonth.month) : "No finished YouTube month yet"}
+        />
+        <StatCard
+          label="All time in months"
+          value={formatMoney(totals.allTimeCents)}
+          detail={
+            totals.averageFullCents !== null
+              ? `YouTube months added together · ${formatMoney(totals.averageFullCents)} average full month`
+              : "YouTube months added together"
+          }
+        />
+        <StatCard
+          label="Best full month on YouTube"
           value={totals.best ? formatMoney(earnedFor(totals.best, scope)) : "—"}
-          detail={totals.best ? monthLabel(totals.best.month) : "Needs a finished month"}
+          detail={totals.best ? monthLabel(totals.best.month) : "Needs a finished YouTube month"}
         />
       </div>
 
       {report.months.length === 0 ? (
         <p className="mt-8 text-sm text-gray-600">
-          Nothing to total yet. YouTube only reports monthly earnings for channels in the Partner Program, and a new month can show $0 for about two days.
-          {report.manualLifetimeCents ? ` ${formatMoney(report.manualLifetimeCents)} was entered by hand, which has no month, so it is listed below instead of inside a month.` : ""}
+          The monthly report is saved on the next sync. YouTube needs the Partner Program before it sends monthly earnings.
+          {report.manualLifetimeCents ? ` ${formatMoney(report.manualLifetimeCents)} was entered by hand and has no month, so it stays in Total earned.` : ""}
         </p>
       ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
@@ -185,6 +195,15 @@ const Money: React.FC = () => {
     </div>
   );
 };
+
+function totalEarnedDetail(lifetime: number, monthlyCents: number, scope: string): string {
+  const notInAMonth = lifetime - monthlyCents;
+  if (notInAMonth > 0) return `${formatMoney(notInAMonth)} is not in a month yet.`;
+  if (notInAMonth < 0) {
+    return `YouTube's months add up to ${formatMoney(monthlyCents)}. That is ${formatMoney(-notInAMonth)} above Total earned.`;
+  }
+  return scope === "all" ? "Same total as the main page. It adds up every short." : "This adds up every short in this view.";
+}
 
 function linesForYear(
   report: ReturnType<typeof buildMoney>,

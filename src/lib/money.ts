@@ -273,16 +273,23 @@ export function scopedTotals(report: MoneyReport, scope: MoneyScope): ScopedTota
   };
 }
 
-export function moneyCsv(report: MoneyReport): string {
+/**
+ * Header stays on the first line. Month rows follow, then two summary rows.
+ * Pass `lifetimeCents` from lifetimeFor(videos, "all") so the lifetime row matches Total earned.
+ */
+export function moneyCsv(report: MoneyReport, lifetimeCents?: number): string {
   const lines = ["month,editor,youtube_usd,shorts,hand_entered_on_shorts_posted_usd,channel_usd,views,not_in_log_usd"];
   const usd = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
   for (const month of [...report.months].sort((a, b) => a.month.localeCompare(b.month))) {
     const row = (editor: string, cents: number | null, shorts: number) =>
-      [month, editor, usd(cents), shorts || "", editor === "Channel" ? usd(month.manualPostedCents) : "", editor === "Channel" ? usd(month.channelCents) : "", editor === "Channel" ? month.views ?? "" : "", editor === "Channel" ? usd(month.gapCents) : ""].join(",");
+      [month.month, editor, usd(cents), shorts || "", editor === "Channel" ? usd(month.manualPostedCents) : "", editor === "Channel" ? usd(month.channelCents) : "", editor === "Channel" ? month.views ?? "" : "", editor === "Channel" ? usd(month.gapCents) : ""].join(",");
     lines.push(row("Channel", month.channelCents ?? month.trackedCents, month.shorts.length));
     for (const editor of month.editors) lines.push(row(editor.name.replace(/,/g, " "), editor.cents, editor.videos));
     if (month.unclaimedCents) lines.push(row("Unclaimed", month.unclaimedCents, month.unclaimedVideos));
   }
+  const lifetime = lifetimeCents ?? report.trackedLifetimeCents + report.manualLifetimeCents;
+  lines.push(["", "Lifetime total", usd(lifetime), "", "", "", "", ""].join(","));
+  lines.push(["", "Hand-entered total", "", "", usd(report.manualLifetimeCents), "", "", ""].join(","));
   return lines.join("\n");
 }
 
