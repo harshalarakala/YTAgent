@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews, plural } from "../lib/format";
-import { editorRoster, isOpenLink, isWaitingToPost, needsChanges, sumTotals, totalsForEditor } from "../lib/stats";
+import { editorRoster, formatPace, isOpenLink, isWaitingToPost, needsChanges, paceForEditor, sumTotals, totalsForEditor } from "../lib/stats";
 import { InspirationRecord, Person, VideoRecord } from "../types";
 import { PageIntro, StatCard } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
@@ -61,13 +61,21 @@ const Overview: React.FC = () => {
           <div className="mt-4">
             <YouTubeConnection compact />
           </div>
-          <EditorCards editors={editors} videos={videos} waiting={waiting} openLinks={openLinks} />
+          <EditorCards editors={editors} videos={videos} waiting={waiting} openLinks={openLinks} perDay={perDay} />
           {formerEditors.length ? (
             <details className="mt-8">
               <summary className="cursor-pointer text-sm font-semibold text-gray-700">
                 Former editors ({formerEditors.length})
               </summary>
-              <EditorCards editors={formerEditors} videos={videos} waiting={waiting} openLinks={openLinks} label="Former editor" className="mt-4" />
+              <EditorCards
+                editors={formerEditors}
+                videos={videos}
+                waiting={waiting}
+                openLinks={openLinks}
+                perDay={perDay}
+                label="Former editor"
+                className="mt-4"
+              />
             </details>
           ) : null}
         </>
@@ -81,6 +89,7 @@ function EditorCards({
   videos,
   waiting,
   openLinks,
+  perDay,
   label = "Editor",
   className = "mt-8",
 }: {
@@ -88,6 +97,7 @@ function EditorCards({
   videos: VideoRecord[];
   waiting: VideoRecord[];
   openLinks: InspirationRecord[];
+  perDay: number;
   label?: string;
   className?: string;
 }) {
@@ -98,6 +108,7 @@ function EditorCards({
         const editorLinks = openLinks.filter((item) => item.editorId === editor.id).length;
         const editorWaiting = waiting.filter((video) => video.editorId === editor.id).length;
         const editorChanges = videos.filter((video) => video.editorId === editor.id && needsChanges(video)).length;
+        const pace = paceForEditor(editor, videos, perDay);
         return (
           <motion.article
             key={editor.id}
@@ -126,6 +137,7 @@ function EditorCards({
               Queue: {plural(editorLinks, "link")} to copy · {plural(editorWaiting, "cut")} to post
               {editorChanges ? ` · ${editorChanges} ${editorChanges === 1 ? "needs" : "need"} changes` : ""}
             </p>
+            {pace ? <p className="mt-1 text-sm text-gray-600">{formatPace(pace)}</p> : null}
           </motion.article>
         );
       })}

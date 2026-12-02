@@ -4,7 +4,7 @@ import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import { dateInputToIso, formatBytes, formatDate, formatDateTime, parseLinkInput, plural, todayInputValue } from "../lib/format";
-import { compareNewest, editorLabel, editorRoster, isAwaitingUpload, isOpenLink, isWaitingToPost } from "../lib/stats";
+import { compareNewest, editorLabel, editorRoster, formatPace, isAwaitingUpload, isOpenLink, isWaitingToPost, paceForEditor } from "../lib/stats";
 import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
 import {
   createInspiration,
@@ -84,9 +84,11 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
     () => videos.filter((video) => video.editorId === editor.id && isAwaitingUpload(video)).sort(compareNewest),
     [editor.id, videos]
   );
+  const pace = paceForEditor(editor, videos, config.cadence.shortsPerEditorPerDay);
 
   return (
     <div className="grid gap-8 xl:grid-cols-2 xl:gap-6">
+      {pace ? <p className="text-sm text-gray-600 xl:col-span-2">{formatPace(pace)}</p> : null}
       <section>
         <div className="mb-1 flex items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold text-gray-900">Inspiration links</h2>
