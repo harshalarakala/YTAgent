@@ -482,3 +482,221 @@ Priorities are for this channel: two editors at one short a day, one owner who p
 - [x] BUG-021 (severity: low) A blocked sign-in popup shows a raw Firebase error and has no fallback (done in 10982f8). `auth/popup-blocked` and unsupported-environment errors fall back to `signInWithRedirect`. Other auth codes get friendly text. Both buttons already shared `signInWithGoogle`.
 - [x] BUG-023 (severity: low, security) Anyone can craft a dashboard link that shows an arbitrary error toast (done in 523109c). `connectYouTube` sets `sessionStorage["ytagent:oauthPending"]`. Result params are honored only when it's set, and are always stripped.
 - [x] BUG-025 (severity: low) Submit rejects `.mov` files with an empty MIME type and has no client-side limits (done in c4288dd). Shared `lib/videoFile.ts` accepts mp4/m4v/mov/webm by extension when the MIME type is empty, blocks files of 2 GB or more before upload, and caps the title at 100 characters with a counter.
+
+---
+
+## New ideas (2026-12-02 pass)
+
+Implementing agent: this section is your queue. Pick the top unchecked IDEA, implement only that item, then change `- [ ]` to `- [x]` and append `(done in <short commit hash>)`.
+Where an IDEA names a FEAT, ship the IDEA and leave the FEAT unchecked. FEAT-001 through FEAT-017 are the larger designs (full ledger, auto-posting, snapshot charts, Discord) and are not this pass.
+Follow "How to use this file" for style, type checks, and Sample-data writes through `guardWrite()`. Do not deploy Firebase yourself; put the IDEA's deploy line in the commit message.
+Skip an IDEA that depends on an unchecked IDEA. Do not re-open a bug that is already in Done.
+Node 22 for the type checks is `export PATH="$HOME/.nvm/versions/node/v22.21.1/bin:$PATH"`.
+
+The Money page already shows monthly YouTube earnings, the editor split, unclaimed cents, the gap, and CSV. The video log is already a vertical Shorts grid. Do not rebuild either.
+
+- [ ] IDEA-001 (priority: P1, effort: M) Editor pay: a rate per short, what is owed, and what was paid
+  - **Why:** Settings tells the partner they can see payments, and the Money page never answers "what do we owe Editor 2?". Channel earnings, the editor split, and CSV are already there. Rates, owed, and paid are not. This is the manual board for two editors. It is not FEAT-004: no milestones, no revenue share, no scheduled accrual function, no `ytagent_ledger`.
+  - **Spec:**
+    - **Rate, on each editor in `ytagent_config/dashboard`:** `editors[].pay = { perShortCents: number }`, default `0`. Dollars in the input, integer cents stored. Reuse `parseMoneyInput`. Partners have no rate. A rate of 0 is allowed and means "not set".
+    - **Lock the rate onto the short so a later rate change does not rewrite history.** Add `editorPayCents: number | null` on `ytagent_videos/{id}` (null until locked). The Pay page shows "N posted shorts have no rate locked" and an owner-only **Lock current rate** button. It writes `editorPayCents` only where it is null, the short has `youtube.videoId`, and `status` is `uploaded` or `live`, using that editor's current `perShortCents`. One short, one lock. The owner can change a single short's `editorPayCents` from its row. Reassigning the editor moves the locked cents with the short.
+    - **Payments, `ytagent_payments/{id}`:** `{ editorId, editorEmail, editorName, amountCents, paidAt, method: "paypal" | "wise" | "bank" | "other", note, createdBy, createdAt }`. Amount must be a positive integer of cents.
+    - **Adjustments, `ytagent_adjustments/{id}`:** `{ editorId, editorEmail, editorName, amountCents, note, createdBy, createdAt }`. `amountCents` may be negative. Note is required.
+    - **Owed is computed, never stored:** earned = sum of locked `editorPayCents` for that editor + sum of that editor's adjustments. Paid = sum of payments. Owed = earned − paid. A cut that is not posted does not count. Deleting a payment or adjustment updates owed immediately.
+    - **UI:** Nav item **Pay**, after Money, for owner, partner, and editors. Editors see only their own card. Each card shows the rate, posted shorts that count, earned, paid, and owed. Below that, a month select (America/New_York, labeled "Eastern Time, when it was posted") lists that month's locked shorts (by `uploadDate`), adjustments, and payments (by `paidAt`). Shorts with a lock but no `uploadDate` sit under "No post date" and still count toward owed. **Record payment** and **Add adjustment** are owner-only. **Download CSV** is client-side: `month,editor,kind,title,amount_usd,note` with kinds `per_short`, `adjustment`, `payment`.
+    - **Settings:** On each editor row, a "Per short" dollar field saved with the rest of the config.
+    - **Rules:** `ytagent_payments` and `ytagent_adjustments`: read if `ytCanOversee()` or `resource.data.editorEmail == email()`; create and delete if `isOwner()`; update false. Editors do not write pay fields on videos (owner update already covers `editorPayCents`).
+    - **Sample data:** Editor 1 at $5, two locked shorts, one $10 payment, one $2 adjustment. Pay renders it. Sample mode blocks the button clicks with the read-only toast.
+  - **Acceptance criteria:**
+    - [ ] Three posted shorts locked at $5 show earned $15. A $10 payment makes owed $5. A −$2 adjustment makes owed $3.
+    - [ ] Raising the Settings rate does not change shorts that are already locked. Lock current rate fills only the nulls.
+    - [ ] A submitted cut with no YouTube id does not count. An editor sees only their own card and cannot record a payment. The partner sees both cards and cannot record a payment.
+    - [ ] A removed editor stays on Pay, labeled the same way Overview labels former editors, for as long as they have locks, payments, or adjustments.
+    - [ ] The CSV dollars for one editor match that editor's earned, paid, and owed.
+    - [ ] Sample mode writes nothing.
+  - **Deploy needs:** Pages + rules (`firebase deploy --only firestore`).
+
+- [ ] IDEA-002 (priority: P1, effort: S) Keep the previous cut when an editor uploads a fix
+  - **Why:** `resubmitFinalCut` already replaces the file and clears the review note (`dashboardService.ts`). The previous file path and the note the partner wrote are gone. FEAT-001 also asks for an inline player and a new drop zone. This IDEA only keeps the history the current button throws away.
+  - **Spec:**
+    - **Data, on `ytagent_videos/{id}`:** `revision: number` (1 on create) and `revisions: Array<{ n: number; storagePath: string; fileName: string; sizeBytes: number; contentType: string; submittedAt: string; reviewNote: string; reviewState: string }>`. The top-level file fields stay "the latest file". Do not delete old Storage objects (that is FEAT-012).
+    - **Write:** In `resubmitFinalCut`, before replacing the file, push `{ n: current revision, storagePath, fileName, sizeBytes, contentType, submittedAt, reviewNote: review.note, reviewState: review.state }` and set `revision` to the previous value plus 1. `normalizeVideo` defaults missing `revision` to 1 and `revisions` to `[]`.
+    - **Rules:** Extend the editor resubmit branch so the allowed keys also include `revision` and `revisions`, and require `request.resource.data.revision == resource.data.get('revision', 1) + 1`. Reject the write if `review.state` is not `changes_requested`.
+    - **UI:** On the CutCard, show `v{revision}` next to the title. When `revisions.length > 0`, a collapsed "Earlier versions" list shows `v1 · <file name> · <date>` and the saved note, with **Open** calling the existing `openFinalCut`. No inline `<video>` player.
+    - **Sample:** One sample cut at revision 2 with one earlier entry.
+  - **Acceptance criteria:**
+    - [ ] Uploading a fix on a changes-requested cut leaves the previous file openable and shows the old note. The card returns to review pending at v2.
+    - [ ] A second fix keeps both earlier versions, in order.
+    - [ ] An editor cannot write `revision` when the review state is `pending` or `approved`, and cannot change `views` or `editorPayCents` on that write.
+    - [ ] Sample mode shows the sample history and blocks a real upload.
+  - **Deploy needs:** Pages + rules.
+
+- [ ] IDEA-003 (priority: P1, effort: M) Partner comments on a short
+  - **Why:** The review box is one note, and the next approve or resubmit replaces it. A mentor watching two editors needs a thread ("the badge is cropped at 0:04") that stays after the cut is approved and after it is live. This is not the activity log (FEAT-013) and it does not write the inbox from IDEA-004.
+  - **Spec:**
+    - **Data, subcollection `ytagent_videos/{videoId}/comments/{id}`:** `{ authorEmail, authorName, authorRole: "owner" | "management_partner" | "editor", body, createdAt }`. Body is 1–500 characters, trimmed. No edit.
+    - **Who:** Owner and partner can comment on any short. An editor can comment only on a short whose `editorEmail` is theirs, including unclaimed shorts they do not own (they cannot). Comments show on the Queue CutCard (under the review form) and on the Video log detail (under the title), oldest at the bottom.
+    - **Composer:** A textarea and a **Comment** button. Each row shows name, role, and time. The author or the owner can delete. Nobody else can.
+    - **Rules:** Read if `ytCanOversee()` or the parent video's `editorEmail` is the caller. Create if the caller is owner, partner, or that editor, `authorEmail` equals the caller's verified email, and body length is within 1–500. Update false. Delete if `isOwner()` or `resource.data.authorEmail == email()`.
+    - **Leave `review.note` as the official approve / changes message.** Commenting does not change `review.state`.
+    - **Sample:** Two comments on one sample short, one from the partner and one from the editor. Sample mode blocks new comments.
+  - **Acceptance criteria:**
+    - [ ] A partner comment is still there after Approve and after the editor resubmits.
+    - [ ] Editor 1 cannot read or write comments on Editor 2's short. Editor 1 can comment on their own posted short from the video log.
+    - [ ] A 501-character body is refused in the client and by the rules. An empty body is refused.
+    - [ ] Deleting is available to the author and the owner only.
+    - [ ] Sample mode writes nothing.
+  - **Deploy needs:** Pages + rules.
+
+- [ ] IDEA-004 (priority: P1, effort: S) Warn before a repeated trivia title goes out
+  - **Why:** Titles repeat ("Guess the redline"). The queue even tells the owner that a hand-posted short links on its own when the title matches. Nothing warns the editor or the owner while they are typing. This is the warning only. It does not change sync auto-link (still BUG-017) and it is not the inspiration-URL duplicate check (FEAT-007).
+  - **Spec:**
+    - **Normalize** in `src/lib/titles.ts`: trim, lowercase, drop every character that is not a letter, number, or space, collapse spaces. Empty after normalize means "no comparison".
+    - **Compare** the draft to every other video's `title` and `youtube.title`. A hit lists editor name, date (`uploadDate` or `submittedAt`), and status, up to three lines, plus a count if there are more.
+    - **Where:** Under the title on Submit, under "YouTube title" in the post form, and a one-line note on the CutCard when the saved title already collides. The first click on Submit or Post does not send. The button label becomes **Submit anyway** or **Post anyway** until the title changes. Linking a URL by hand is not blocked.
+    - **Sample:** Two sample shorts that normalize to the same title, so the warning is visible in Sample mode.
+  - **Acceptance criteria:**
+    - [ ] "Guess the redline!" and "guess the redline" warn. "Guess the redline 2" does not.
+    - [ ] The editor sees the collision with the other editor's name and date before the file uploads.
+    - [ ] The second click submits or posts exactly once. Editing the title clears the anyway-state.
+    - [ ] Sample mode shows the warning and still blocks the write.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-005 (priority: P1, effort: S) Late-sync banner, and a stale mark on each short
+  - **Why:** Views and the Money page go quiet when the hourly sync dies, and the only clue is a sentence inside the YouTube panel. POL-015 asked for a relative time and a 6-hour chip. This is that warning, placed where the owner and the partner actually look, using the hourly job the panel already describes. Checking this off also checks off POL-015.
+  - **Spec:**
+    - **Banner** on Overview, above the stat cards, for owner and partner only, when YouTube is connected and any of these is true: `lastSyncAt` is null, `lastSyncAt` is older than 90 minutes, or `lastError` is non-empty. Copy: "YouTube hasn't synced since <absolute time>. Views and money may be old." When `lastError` is set, show it under the sentence. The banner is not shown when Sample data is on (sample sync time is fake). Editors do not see channel sync state.
+    - **Per short:** On each Shorts-grid card that has `youtube.videoId`, if `youtube.syncedAt` is null or older than 26 hours, show a "Stale" pill next to the status badge. The detail line keeps the existing "synced <time>" text.
+    - **Do not add a new sync function.** The existing Sync now button stays the recovery action; the banner does not have to duplicate it.
+  - **Acceptance criteria:**
+    - [ ] A `lastSyncAt` of 2 hours ago shows the banner for the owner and the partner and hides it for an editor.
+    - [ ] A sync 20 minutes ago with an empty `lastError` hides the banner.
+    - [ ] A public short whose `syncedAt` is 2 days ago shows Stale. A short with no YouTube id does not.
+    - [ ] Sample mode does not show the banner.
+  - **Deploy needs:** Pages only. Check POL-015 off in the same commit.
+
+- [ ] IDEA-006 (priority: P1, effort: M) In-app inbox for submits, reviews, and payments
+  - **Why:** Nobody is told that a cut arrived, that changes were requested, or that a payment was recorded unless they open the right screen. FEAT-006 is a Discord webhook and a daily digest. This IDEA is the bell inside the dashboard, for the four people who already have accounts. Upload failures stay on the cut card; they are not part of this inbox.
+  - **Spec:**
+    - **Data, `ytagent_inbox/{id}`:** `{ recipientEmail, kind: "cut_submitted" | "review_approved" | "changes_requested" | "payment_recorded", summary, videoId: string | null, createdAt, readAt: string | null }`. Summary is a name and a title only, 200 characters or fewer, with no email address and no Storage URL.
+    - **Writers, in `dashboardService.ts`, after the main write succeeds:** `createVideo` notifies the owner and each active partner ("Editor 1 submitted <title>"). `reviewVideo` notifies that editor ("Approved" or "Changes requested: <note>", note truncated to 120 characters). Recording a payment (IDEA-001) notifies that editor ("$10 recorded"). If IDEA-001 is not shipped yet, skip the payment kind and leave a TODO on the payment writer. Do not notify someone about their own action.
+    - **UI:** A bell on the right side of `NavBar`, with an unread count. Opening it lists the latest 20 for the signed-in email, newest first, and marks those 20 read. A row click goes to Queue for a `videoId` on a cut that is not posted, and to Videos for a posted short. Use the existing section state (POL-005's URL is not required). Empty inbox copy: "Nothing new."
+    - **Rules:** Read if `resource.data.recipientEmail == email()` (owner included, only their own). Create if the caller is an editor, partner, or owner, `kind` is one of the four, `summary.size() <= 200`, and `recipientEmail` is the owner email or an email on the config doc. Update if the recipient changes only `readAt`. Delete false.
+    - **Sample:** Two unread rows in Sample mode. The bell renders them. Creating a new one is blocked.
+  - **Acceptance criteria:**
+    - [ ] Submitting a cut creates one inbox row for the owner and one for each active partner, and none for the editor who submitted.
+    - [ ] Requesting changes creates one row for that editor. Approving creates a different summary. A second review creates a second row.
+    - [ ] Editor 1 cannot read Editor 2's rows. Marking read sets `readAt` and clears the count.
+    - [ ] A missing or failed inbox write does not fail the submit, review, or payment.
+    - [ ] Sample mode shows the sample rows and writes nothing.
+  - **Deploy needs:** Pages + rules.
+  - **Depends on:** Payment rows depend on IDEA-001. Ship the other three kinds without it.
+
+- [ ] IDEA-007 (priority: P1, effort: S) Weekly scorecard of the work, not the money
+  - **Why:** The partner's Monday question is "did both editors deliver, and what is still sitting in review?" Overview shows lifetime money and views. FEAT-009 is a monthly rank that waits on 7-day view snapshots. This is a week of counts the data already supports.
+  - **Spec:**
+    - **Week:** Monday 00:00 through now in `America/New_York`, computed with `Intl`, no date library. Put `weekCounts(videos, editorId, now)` in `src/lib/stats.ts`.
+    - **Per active editor:** submitted (`submittedAt` in the week), approved (`review.state == "approved"` and `reviewedAt` in the week), needs changes (`review.state == "changes_requested"` and `reviewedAt` in the week), posted (`uploadDate` in the week). Caption on the review counts: "Current review only." Do not show dollars. One line under the table: "Earnings stay on Money. This is the work."
+    - **UI:** An Overview panel "This week" under the stat cards. Owner and partner see both editors. An editor sees their own row and not the other. A posted-views column sums `views` for shorts with `uploadDate` in the week and is labeled "views so far".
+    - **Sample:** The panel renders from sample videos without a special fixture beyond what those dates already produce. If sample dates make every count 0, shift two sample videos so the week is not blank.
+  - **Acceptance criteria:**
+    - [ ] A short submitted Sunday 11:30pm Eastern counts for that Monday's week. One submitted 12:30am Monday counts for the new week.
+    - [ ] An approved short from last month does not appear in this week's approved count.
+    - [ ] Editors cannot see the other editor's row. No dollar amount appears in the panel.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-008 (priority: P1, effort: M) Content calendar: who is making what, on which day
+  - **Why:** Two editors at one short a day need a week they can look at together. The queue is a list of links and cuts. It does not show Thursday as empty. This is a plan, not a poster. FEAT-002 is the function that uploads at a clock time; this calendar never calls YouTube.
+  - **Spec:**
+    - **Plan date:** `planOn: "YYYY-MM-DD" | null` on `ytagent_inspirations/{id}`, Eastern Time, meaning "this is the day we want the cut". Owner sets it from a date input on the inspiration card. Null is "not planned".
+    - **Nav:** **Calendar**, for owner, partner, and editors. A week pager, Monday through Sunday, labeled in Eastern Time. One row per active editor. Editors see only their row.
+    - **What lands in a cell:** An inspiration on its `planOn` day (title from the note, else the URL's host). A video on the Eastern date of `uploadDate`, or if that is null, of `youtube.publishAt`. A video with neither date is listed in a side column "Not on a day", not dropped on today.
+    - **Empty:** A past or present day with no video and no planned link, for an editor whose pace is at least 1, is an amber "Nothing posted". Future empty days stay plain. The cell does not have a Post button.
+    - **Partner** can see every row and cannot change `planOn`.
+    - **Sample:** Two planned links on different days this week, so the grid is not empty.
+  - **Acceptance criteria:**
+    - [ ] Setting a plan date moves the link to that weekday without changing its queue status.
+    - [ ] A short posted on a date shows on that date even when the inspiration has a different `planOn`.
+    - [ ] Editor 1 does not see Editor 2's row. The partner cannot change a date. Sample mode blocks the date change.
+    - [ ] Nothing in this screen calls `queueYouTubeUpload`.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-009 (priority: P1, effort: M) A board of posting slots the owner fills by hand
+  - **Why:** The channel wants a steady 12:00 and 18:00, and today each post is a datetime typed into one card. FEAT-002 adds a scheduled function that uploads by itself. This IDEA is the board: the slots are visible, one approved cut is attached to each, and the owner still presses Post.
+  - **Spec:**
+    - **Config:** `posting: { timeZone: "America/New_York", slots: string[] }` default `{ timeZone: "America/New_York", slots: ["12:00", "18:00"] }`. Settings card "Posting slots": add and remove `HH:MM` (24-hour, regex `^([01]\d|2[0-3]):[0-5]\d$`), maximum 6, with the existing quota sentence from POL-009 if they try to add a 7th. Time zone is shown and not editable.
+    - **Assignment, on the video:** `youtube.slotDay: "YYYY-MM-DD" | null` and `youtube.slotTime: "HH:mm" | null`. Owner-only. A slot holds one cut: assigning a second cut clears the first cut's slot fields.
+    - **UI, owner Queue, above the editor tabs:** The next 7 days of slots. Each row is "Tue 12:00 · <title> · Editor 1" or "Tue 12:00 · empty". **Assign** offers approved cuts that are not posted (`review.state == "approved"`, `youtube.uploadState` in `not_started` or `failed`), oldest `submittedAt` first. **Clear** unassigns. When the slot time is in the past or within 30 minutes and the cut is still unposted, show **Post now**, which calls the existing `queueYouTubeUpload` with `publishAt` null. A future slot's **Post now** is hidden. No Cloud Scheduler job.
+    - **Partner** sees the same list without Assign, Clear, or Post. Editors do not see the board.
+  - **Acceptance criteria:**
+    - [ ] Two cuts cannot keep the same day and time. Assigning the second clears the first.
+    - [ ] An unapproved cut cannot be assigned. A held-empty slot does not upload anything by itself.
+    - [ ] Post now uses the existing queue path and does not run unless the owner clicks it.
+    - [ ] A bad time such as `24:15` cannot be saved. Sample mode blocks assign and post.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-010 (priority: P2, effort: M) View readings on a short, from the syncs that already run
+  - **Why:** The grid shows one lifetime view count, so a short that stalled yesterday looks the same as one that is still climbing. FEAT-003 adds a snapshot subcollection, a 30-minute fresh sync, and frozen 1h/24h/7d checkpoints. This IDEA stores a short trail of the readings the hourly sync already takes.
+  - **Spec:**
+    - **Data, on `youtube.viewReads`:** `Array<{ at: string; views: number }>`, newest last, capped at 48. In the existing sync, when a linked video's views are written: append if the list is empty, the view count changed, or the last `at` is older than 20 hours. Then keep the last 48. Do not add a collection, a collection-group index, or `ytagentFreshSync`. Do not write a reading when views are unchanged and the last reading is under 20 hours old.
+    - **UI:** In the video-log detail, under the view line, an inline SVG sparkline (no chart library) of `viewReads`. Two or more points show "Up N" or "Down N" against the oldest point in the list. Fewer than two points shows "Views will plot after another sync." Editors see it on their own shorts because the array lives on the video they can already read.
+    - **Sample:** One short with four readings so the line is visible.
+  - **Acceptance criteria:**
+    - [ ] Two syncs that see different view counts produce two readings. A third sync with the same count, an hour later, does not add a third.
+    - [ ] The array never grows past 48.
+    - [ ] A short with one reading shows the waiting copy, not a flat line pretending there is history.
+    - [ ] No new scheduled function is deployed.
+  - **Deploy needs:** Pages + functions.
+
+- [ ] IDEA-011 (priority: P2, effort: S) RPM drop banner for the owner and the partner
+  - **Why:** The Money month panel already prints dollars per 1,000 views for the selected month. Nobody is told when that rate falls off the last few months. Trivia RPM moves when the audience or the ad mix shifts, and the partner is the person who should notice.
+  - **Spec:**
+    - **Math, in `src/lib/money.ts`:** RPM cents per 1,000 views = `round(channelCents / views * 1000)` for a month that has `channelCents` and `views > 0`. Compare the current Pacific month to the average RPM of up to the three previous full months. Return an alert only when all of these hold: `config.alerts.rpmDropPct` is at least 1, the current month has at least 1,000 channel views, at least one full comparison month exists, and current RPM is at least `rpmDropPct` percent below that average. Editors never see channel RPM (the Money page already hides channel totals from them); the banner is owner and partner only.
+    - **Config:** `alerts: { rpmDropPct: number }`, default 25. Settings number field "Warn when this month's RPM is down by (%)", whole numbers 0–90. 0 turns the banner off.
+    - **UI:** One sentence on Overview and at the top of Money: "This month's RPM is $X per 1,000 views, down from $Y." Do not add a second chart. The existing per-month line on Money stays as it is.
+    - **Sample:** `sampleFinance` already adds a bump on full months. Make the current sample month low enough that a 25% drop is visible in Sample mode, and document the made-up numbers in the sample helper rather than in the banner copy.
+  - **Acceptance criteria:**
+    - [ ] A month at $0.40 against a $0.70 average, with 1,000 or more views, shows the banner at the default 25%. The same month at $0.60 does not.
+    - [ ] Under 1,000 views, the banner stays hidden. `rpmDropPct` of 0 keeps it hidden.
+    - [ ] An editor never sees the banner. No new YouTube request is added.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-012 (priority: P2, effort: M) Thumbnail check before the partner approves
+  - **Why:** Reviewers open the file to judge the cut, then approve with no record of whether the first frame can be read as a Short. The grid's poster only exists after YouTube has a video id, so unposted cuts are a gray box. FEAT-011 checks duration and 9:16. This checks the picture a scroller sees.
+  - **Spec:**
+    - **Capture:** On the CutCard, owner and partner get **Capture frame**. Load the final-cut file in a hidden `<video>`, seek to 0.5s (or 0 if the file is shorter), draw to a canvas, and upload a jpeg no wider than 360px to `ytagent/thumbs/{videoId}.jpg`. Store `thumbPath: string | null` on the video. If the metadata cannot be read, toast "Couldn't read a frame" and leave `thumbPath` null.
+    - **Checks, stored on the review object so the partner's existing review write can carry them:** `review.thumbChecks: { titleReadable: boolean; vertical: boolean; subjectCentered: boolean } | null`. Three checkboxes on the review form. `reviewVideo` must keep existing checks when the reviewer only changes state and note, and must save checkbox edits. Approve is allowed when boxes are unchecked. The card then shows "Thumbnail not checked".
+    - **Display:** The captured frame shows on the CutCard. On the Shorts grid, a card with no `youtube.videoId` and a `thumbPath` uses that image instead of the gray gradient.
+    - **Storage rules:** `match /ytagent/thumbs/{videoId}/{fileName}` read if `ytVerified()` and role is owner, partner, or editor; write if owner or partner, content type `image/jpeg`, size under 500 KB.
+    - **Sample:** One unposted sample cut with checks unset, so "Thumbnail not checked" is visible. Do not upload a real file in Sample mode.
+  - **Acceptance criteria:**
+    - [ ] Capturing a frame stores a jpeg and shows it on the queue card and on the unposted grid card.
+    - [ ] Approve with zero boxes checked succeeds and leaves the "Thumbnail not checked" line. Checking a box and approving keeps the boxes.
+    - [ ] An editor cannot capture or toggle the boxes. They can see the image and the check line on their own cut.
+    - [ ] A file that fails to decode does not block review.
+  - **Deploy needs:** Pages + Storage rules (`firebase deploy --only storage`).
+
+- [ ] IDEA-013 (priority: P2, effort: S) Flag inspiration links that have been sitting
+  - **Why:** A link sent on Monday and still open on Friday is the usual reason an editor misses a day. The queue shows "Sent <date>" and nothing else. FEAT-005's runway is a count of open links, not the age of each one.
+  - **Spec:**
+    - **Config:** `cadence.staleLinkDays: number`, default 4, whole number 1–30, edited on the Pace card.
+    - **Rule:** A link is stale when `status` is `assigned` or `in_progress` and `createdAt` is older than that many days, using `America/New_York` midnights so a link sent late evening does not go stale the next morning.
+    - **UI:** The inspiration card gets an amber "Sitting N days". Owner Overview, under the editor cards, lists "Editor 2 · 2 links older than 4 days" only when the count is at least 1. Editors see the chip on their own links and do not see the other editor's count.
+    - **Sample:** One sample link with `createdAt` 6 days ago so the chip shows.
+  - **Acceptance criteria:**
+    - [ ] A link sent 3 days ago is not stale at the default of 4. A link sent 5 days ago is.
+    - [ ] A submitted or skipped link is never stale.
+    - [ ] Changing the setting to 7 clears a 5-day chip after save. Sample mode blocks the save.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-014 (priority: P2, effort: S) Call out unclaimed shorts that have been sitting for a week
+  - **Why:** Sync imports the latest Shorts as unclaimed, and the Money page already totals their cents. Nothing says which of those shorts have been nobody's for a week, so the partner cannot nag the right editor. This is the age list, not another earnings split.
+  - **Spec:**
+    - **Who counts:** `editorEmail` empty, and the Eastern date of `uploadDate` or, if that is null, `createdAt`, is 7 or more days before today. Posted and unposted both count.
+    - **UI:** Owner and partner Overview, a short list under the editor cards: "<title> · <editor label or Unclaimed> · N days", up to 8, oldest first, with "and K more" when needed. Hide the block at zero. Editors do not see it. The list is the destination; do not depend on a deep link into the Unclaimed tab.
+    - **Sample:** One unclaimed sample short dated 10 days ago, so the block is visible in Sample mode.
+  - **Acceptance criteria:**
+    - [ ] An unclaimed short from 8 days ago appears. One from yesterday does not. A claimed short from 8 days ago does not.
+    - [ ] The block is hidden for editors and hidden when the count is 0.
+    - [ ] The titles match the video log. No money figure is added to this block.
+  - **Deploy needs:** Pages only.
