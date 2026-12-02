@@ -80,118 +80,13 @@ QA report, bug list, and feature specs for the YTAgent dashboard (Create React A
 
 ### High
 
-- [ ] BUG-001 (severity: high) Editor email with stray whitespace locks the editor out of their queue and Submit
-  - **Where:** `src/context/DashboardContext.tsx:177-178` (`currentEditor` lookup), `src/components/Settings.tsx:206-212` (email input stores the raw value), `src/config/defaults.ts:55-58` (derived list is trimmed).
-  - **Repro:** In Settings, enter an editor email with a trailing space (mobile keyboards add one after autocomplete), for example `ed@example.com `, then save. Sign in as that editor.
-  - **Expected vs actual:** The editor should see their queue. Instead, `editorEmails` (trimmed) grants the `editor` role, but `currentEditor` compares `editor.email.toLowerCase()` without trimming, so it's `null`. The Queue says "Your email is not attached to an active editor yet." and Submit toasts the same message. Firestore rules allow the editor, but the UI blocks them.
-  - **Suggested fix:** Normalize when saving. In `Settings.save` (or `withDerivedEmails`), map every person to `email: person.email.trim().toLowerCase()`. Also compare `editor.email.trim().toLowerCase() === email` in `DashboardContext`, so configs saved before the fix work too.
-
-- [ ] BUG-002 (severity: high) A short stuck in `uploading` can't be recovered, and sync never links it
-  - **Where:** `functions/src/upload.ts:39-51` (claim sets `uploading`), `src/components/Queue.tsx:307-316` (renders only "Uploading to YouTube…"), `functions/src/sync.ts:60` (excludes `uploading` from auto-link).
-  - **Repro:** Upload a large file, or have the function hit its 540 s timeout or crash after `videos.insert` succeeds but before the final `ref.update`. (`retry: false`, so nothing resumes.)
-  - **Expected vs actual:** The owner should get a retry or reset option, and an upload that actually reached YouTube should get linked. Instead, the card shows "Uploading…" forever with no controls. If the video did reach YouTube, sync skips the record because of its `uploadState`, so views never sync.
-  - **Suggested fix:**
-    - (a) In `UploadControls`, if `uploadState === "uploading"` and `youtube.uploadStartedAt` is more than 15 minutes old (or missing), show "This upload looks stuck" with a **Reset** button. Reset calls `updateVideo(id, { status: "ready", youtube: { ...video.youtube, uploadState: "failed", uploadError: "Upload timed out. Check YouTube Studio before retrying." } })`.
-    - (b) Add `uploadStartedAt: string | null` to `YouTubeMeta` and `normalizeYouTube`.
-    - (c) In `linkManualPosts`, include `uploading` records whose `youtube.uploadStartedAt` is more than 20 minutes old.
-    - Deploy: functions.
-
-- [ ] BUG-003 (severity: high) Money and views typed with symbols are silently saved as 0
-  - **Where:** `src/lib/format.ts:43-47` (`dollarsToCents`), `src/components/VideoLog.tsx:167-175`.
-  - **Repro:** Videos, then Edit, set Revenue to `$12.50` (or `1,200.00`), and save. Or set Views to `12k`.
-  - **Expected vs actual:** It should save $12.50, or refuse with an error. Instead, `Number("$12.50")` is `NaN`, so 0 cents is saved and the existing revenue is wiped. Views `abc` also become 0. Negative revenue becomes 0 silently too.
-  - **Suggested fix:** Add `parseMoneyInput(value): number | null` that strips `$`, spaces, and thousands commas and returns `null` when the result isn't a finite number ≥ 0. Do the same with `parseCountInput` for views. In `EditForm.save`, toast "Revenue must be a dollar amount like 12.50" and return when either is `null`. Add `inputMode` hints (already present) and `aria-invalid`.
+_All fixed. See Done._
 
 ### Medium
 
-- [ ] BUG-004 (severity: medium) A scheduled post whose time has slipped goes public immediately instead of failing
-  - **Where:** `functions/src/upload.ts:17-22` (`schedule()` returns `null` for a past or too-soon time), `:71-72`.
-  - **Repro:** Queue a short with Publish at = now + 16 min. If the trigger is delayed past the 15-minute lead, or `publishAt` is malformed, `schedule()` returns `null`.
-  - **Expected vs actual:** It should fail with "Scheduled time is too soon" and leave the short unposted. Instead, it posts with `privacyStatus` from the doc (default `public`) and `notifySubscribers: true`, so the short goes live early.
-  - **Suggested fix:** Distinguish "no schedule requested" (`!after.youtube?.publishAt`) from "schedule requested but invalid". In the second case, call `fail("The scheduled time is less than 15 minutes away. Pick a later time and post again.")`. Deploy: functions.
-
-- [ ] BUG-005 (severity: medium) The video edit form overwrites the whole `youtube` map with a stale copy
-  - **Where:** `src/components/VideoLog.tsx:171-186` (`youtube: { ...video.youtube, ... }`), `src/services/youtubeUpload.ts:47-60`, `63-78`, `80-95` (same pattern).
-  - **Repro:** Open Edit on a short while it's `queued` or `uploading`. The upload function sets `youtube.videoId` / `uploadState: "uploaded"` while the form is open. Click Save.
-  - **Expected vs actual:** The upload result should be kept. Instead, the client writes back its snapshot from before the upload (`videoId: null`, `uploadState: "uploading"`), so the link to the uploaded short is lost and the card sticks in "Uploading…". The same thing happens when sync writes likes/comments/`syncedAt` between open and save.
-  - **Suggested fix:**
-    - Write field paths instead of the whole map: `updateDoc(ref, { "youtube.videoId": …, "youtube.url": … })`. Add `updateVideoFields(id, fields: Record<string, unknown>)` in `dashboardService.ts` that adds `updatedAt` and calls `guardWrite()`.
-    - Only send the youtube fields that actually changed.
-    - Disable the YouTube link field and show "Posting in progress" while `uploadState` is `queued` or `uploading`.
-
-- [ ] BUG-006 (severity: medium) Cuts and links from deactivated or removed editors disappear from Queues and Overview
-  - **Where:** `src/components/Queue.tsx:21-24`, `src/components/Overview.tsx:12`, and `src/components/VideoLog.tsx:31` all use `activePeople(config.editors)`.
-  - **Repro:** Editor 2 has a submitted cut and open links. In Settings, untick Active for Editor 2 (or Remove), then save.
-  - **Expected vs actual:** The Settings copy promises "history kept". The pending cut should still be reviewable and postable. Instead, Editor 2's tab vanishes from Queues, so the cut can't be posted from the UI. Overview stats drop them, and the Videos tabs hide them (only "All editors" shows their rows).
-  - **Suggested fix:**
-    - Build the Queue tab list from active editors plus any `editorId` that still has open inspirations or cuts awaiting upload. Label them "Name (inactive)", or "Removed editor" when there's no config entry, using `editorName` from the records.
-    - In VideoLog, build tabs from distinct `editorId`s in `videos`.
-    - In Overview, show inactive editors in a collapsed "Former editors" row.
-
-- [ ] BUG-007 (severity: medium) "Open final cut" is blocked as a popup on iOS Safari and in strict browsers
-  - **Where:** `src/services/dashboardService.ts:161-165` (`window.open` after `await getDownloadURL`).
-  - **Repro:** On an iPhone (owner or partner reviewing on mobile), tap Open final cut.
-  - **Expected vs actual:** The cut should open. Safari drops `window.open` calls that happen after an `await` because the user gesture has expired, so nothing happens and there's no toast.
-  - **Suggested fix:** Open a blank tab synchronously in the click handler (`const tab = window.open("", "_blank")`), then set `tab.location.href = url` after the URL resolves, and close the tab on error. Better still, show an inline `<video controls src={url}>` preview inside the CutCard so reviewers never leave the page (see FEAT-001).
-
-- [ ] BUG-008 (severity: medium, security) Firestore and Storage rules trust `token.email` without `email_verified`
-  - **Where:** `firestore.main.rules:5-13` (`signedIn()` / `isOwner()`), `storage.rules:8-10` (`ytIsOwner()`).
-  - **Repro:** This is defense in depth and wasn't exploited. If any provider that allows unverified emails (email/password, or a custom-token flow) is ever enabled on the shared project `personalwebsite-85df2`, someone can create an account with email `harshal.arakala@gmail.com` and get owner write access to YTAgent and to the personal-site collections `experiences`, `projects`, `interviews`. The functions already check `email_verified`; the rules don't.
-  - **Expected vs actual:** The rules should require `request.auth.token.email_verified == true`.
-  - **Suggested fix:** Change `signedIn()` to `request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true`, and add the same condition to `ytIsOwner()` in `storage.rules`. Deploy: rules (`firebase deploy --only firestore,storage`). This also affects harshalarakala.com, which only uses Google sign-in, so behavior there doesn't change.
-
-- [ ] BUG-009 (severity: medium, temporary) HTTPS isn't live, but the OAuth callback and all links send users to `https://`
-  - **Where:** `functions/src/shared.ts:12` (`DASHBOARD_URL = "https://ytagent.harshalarakala.com/"`); GitHub Pages custom domain settings.
-  - **Repro:** `curl -I https://ytagent.harshalarakala.com/` fails the TLS handshake. Connecting YouTube redirects to `https://…/?youtube=connected`, which shows a certificate error after the tokens were already saved. Chrome's HTTPS-Upgrades also tries https first for typed URLs, then falls back with an interstitial.
-  - **Expected vs actual:** The owner should land back on the dashboard after connecting.
-  - **Suggested fix:**
-    - In GitHub repo Settings, then Pages, wait for the cert, then tick **Enforce HTTPS**. Until then, temporarily set `DASHBOARD_URL` to the `http://` origin, or derive it from a `returnTo` stored in the OAuth state doc (validate it against an allowlist of `http(s)://ytagent.harshalarakala.com` and `http://localhost:3000`).
-    - Also add `http://localhost:3000` handling so local OAuth testing works.
-    - Deploy: functions, once the URL changes.
-
-- [ ] BUG-010 (severity: medium, accessibility) Main navigation isn't keyboard or screen-reader accessible
-  - **Where:** `src/components/NavBar.tsx:66-72` (`<li onClick>`), `:43-51` (hamburger button has no `aria-expanded` or `aria-controls`).
-  - **Repro:** Press Tab from the top of the page. Focus skips Overview / Queues / Videos / Settings (tabIndex −1, no role).
-  - **Expected vs actual:** Each nav item should be a focusable `<button>` with `aria-current="page"` when active.
-  - **Suggested fix:** Render `<li><button type="button" aria-current={active ? "page" : undefined} …>`. Add `aria-expanded={isOpen}` and `aria-controls="ytagent-nav"` to the hamburger, and close the menu on Escape.
-
-- [ ] BUG-011 (severity: medium) Revenue sync overwrites hand-entered revenue, including with 0 during the Analytics lag
-  - **Where:** `functions/src/sync.ts:116-124`.
-  - **Repro:** Enter revenue by hand on a short. Once the channel is monetized and `canReadRevenue` is true, the next sync writes `revenueCents = round((revenue.get(id) ?? 0) * 100)` and `revenueSource: "youtube"` for every linked video. Videos missing from the report (published in the last 2-3 days, or with no revenue yet) get 0.
-  - **Expected vs actual:** Hand-entered values shouldn't be wiped by a missing row. Missing rows should leave the value untouched.
-  - **Suggested fix:**
-    - Only write rows that are actually present in `report.data.rows`.
-    - For a doc with `revenueSource === "manual"` and `revenueCents > 0`, only overwrite when YouTube's value is greater than 0, and keep the old value in `revenueManualCents` for audit.
-    - Count only real updates in `revenueUpdated`.
-    - Deploy: functions.
-
-- [ ] BUG-012 (severity: medium) A "Changes requested" cut has no next step and inflates "Waiting to post"
-  - **Where:** `src/lib/stats.ts:52-54` (`isAwaitingUpload` ignores review state), `src/components/Overview.tsx:14-15`, `src/components/Queue.tsx:81-83`; editors have no update permission in `firestore.main.rules:69-70`.
-  - **Repro:** In Sample data, view as Editor 1. Their only cut is "Changes requested · Trim the intro…". Overview says "Waiting to post 1 · 0 still need review". The editor has no button to upload a fix, and the old cut sits in every queue count until the owner deletes it.
-  - **Expected vs actual:** Counts should separate "Needs changes" from "Waiting to post", and the editor needs a resubmit action.
-  - **Suggested fix:** Short term, exclude `review.state === "changes_requested"` from "Waiting to post" and add a "Needs changes" stat. Show an "Upload a fixed version" hint on the editor's CutCard linking to Submit with the same inspiration preselected. The full fix is FEAT-001 (revisions).
+_All fixed. See Done._
 
 ### Low
-
-- [ ] BUG-013 (severity: low) The same YouTube video can be linked to two records, double counting views and revenue
-  - **Where:** `src/services/youtubeUpload.ts:63-78` (`linkPostedVideo`), `src/components/VideoLog.tsx:161-186`, `functions/src/sync.ts:142-146` (the `byVideoId` map keeps only the last doc).
-  - **Repro:** Paste the same Shorts link on two cards.
-  - **Expected vs actual:** The second link should be refused. Instead, both records keep their views and revenue, Overview totals double count, and only one record keeps syncing.
-  - **Suggested fix:** Before linking, check `videos.some(v => v.id !== video.id && v.youtube.videoId === videoId)`, then toast "Already linked to <title>" and return. In sync, when two docs share a videoId, set `youtube.uploadError: "Linked to another record too"` on the duplicate.
-
-- [ ] BUG-014 (severity: low) The YouTube link parser misses Studio links, `youtu.be/ID/`, uppercase schemes, and nocookie embeds
-  - **Where:** `src/services/youtubeUpload.ts:11-27`.
-  - **Repro / actual:** These all return `null`: `https://studio.youtube.com/video/dQw4w9WgXcQ/edit` (the link the owner is most likely to copy), `https://youtu.be/dQw4w9WgXcQ/`, `HTTPS://YOUTU.BE/dQw4w9WgXcQ`, and `https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ`.
-  - **Suggested fix:**
-    - Lowercase the scheme check (`/^https?:\/\//i`).
-    - For youtu.be, take `pathname.split("/")[1]`.
-    - Accept host `studio.youtube.com` with path `/video/{id}`.
-    - Accept `youtube-nocookie.com` `/embed/{id}`.
-    - Add a small table-driven unit test (`src/services/youtubeUpload.test.ts`, run with `CI=true npx react-scripts test --watchAll=false`) covering every case in the Test report.
-
-- [ ] BUG-015 (severity: low) The inspiration link form accepts `https://` alone and any non-URL text after the scheme
-  - **Where:** `src/components/Queue.tsx:131`.
-  - **Suggested fix:** Validate with `new URL(value)` and require `url.hostname.includes(".")`. Normalize by trimming and dropping tracking params like `si` and `feature`. The duplicate warning is part of FEAT-007.
 
 - [ ] BUG-016 (severity: low) Linking a short posted by hand stamps today's date, and sync never corrects it
   - **Where:** `src/components/Queue.tsx:278` (`uploadDate` defaults to `todayInputValue()`), `functions/src/sync.ts:181` (only fills `uploadDate` when it's missing).
@@ -211,21 +106,6 @@ QA report, bug list, and feature specs for the YTAgent dashboard (Create React A
     - Add a `beforeunload` guard while `progress !== null`.
     - Disable the form fields during upload.
 
-- [ ] BUG-019 (severity: low) The Pace input shows negative or decimal results, then save fails silently
-  - **Where:** `src/components/Settings.tsx:110-129`.
-  - **Repro:** Type `-3`. The summary says "2 active editors × -3 = -6 shorts a day". Type `1.5`, click Save, and nothing happens visibly (native `step` validation bubble only).
-  - **Suggested fix:** Clamp in `onChange` (`Math.max(0, Math.floor(n))`), add `step={1}`, and show inline helper text instead of relying on the native bubble.
-
-- [ ] BUG-020 (severity: low) A person without an `id` gets a new random id on every snapshot
-  - **Where:** `src/services/dashboardService.ts:294-301` (`normalizePerson` uses `crypto.randomUUID()`).
-  - **Impact:** If the config doc is ever hand-edited without ids, editor filtering, Queue tabs, and testing-bar "view as" break on every snapshot.
-  - **Suggested fix:** Fall back to a deterministic id, `email || name` slugified with the array index.
-
-- [ ] BUG-021 (severity: low) A blocked sign-in popup shows a raw Firebase error and has no fallback
-  - **Where:** `src/services/authService.ts:18-26`, `src/components/SignInGate.tsx:21-28`, `src/components/NavBar.tsx:110-118`.
-  - **Repro:** Use a popup blocker or an in-app browser (Instagram, Discord, Gmail app). The toast reads `Firebase: Error (auth/popup-blocked).`
-  - **Suggested fix:** On `auth/popup-blocked` or `auth/operation-not-supported-in-this-environment`, call `signInWithRedirect(auth, googleProvider)`. Show friendly text for other codes. Deduplicate the two copies of the error handling into `authService`.
-
 - [ ] BUG-022 (severity: low, security) Any signed-in Google account can read the team roster
   - **Where:** `firestore.main.rules:57-60` (`ytagent_config` read: `signedIn()`).
   - **Impact:** A stranger who signs in can read `ytagent_config/dashboard`, including every editor and partner email. The app needs this read to work out the role, so restrict it instead of removing it.
@@ -234,23 +114,9 @@ QA report, bug list, and feature specs for the YTAgent dashboard (Create React A
     - For "not on the allowlist" users, the existing `permission-denied` path in `App.tsx` already shows a message. Adjust it to say "not on the allowlist" when the read is denied.
     - Deploy: rules.
 
-- [ ] BUG-023 (severity: low, security) Anyone can craft a dashboard link that shows an arbitrary error toast
-  - **Where:** `src/components/YouTubeConnection.tsx:9-21`.
-  - **Repro:** `http://ytagent.harshalarakala.com/?youtube=error&detail=Your%20account%20is%20suspended%2C%20email%20…` shows that text on the trusted domain.
-  - **Suggested fix:** Only honor the params if `sessionStorage.getItem("ytagent:oauthPending") === "1"`. Set that flag in `connectYouTube()` before redirecting and clear it after reading. Show `detail` only for the owner.
-
 - [ ] BUG-024 (severity: low) Abandoned OAuth state docs pile up in `ytagent_private`
   - **Where:** `functions/src/oauth.ts:21`, `:31-34`.
   - **Suggested fix:** In `ytagentConnectYouTube`, delete `oauth_state_*` docs older than `STATE_TTL_MS` (query by `createdAt <` and filter by doc id prefix, or move them to a `ytagent_oauth_states` collection so they're easy to query). Or set a Firestore TTL policy on an `expiresAt` field. Deploy: functions.
-
-- [ ] BUG-025 (severity: low) Submit rejects `.mov` files with an empty MIME type and has no client-side limits
-  - **Where:** `src/components/SubmitCut.tsx:32-38`, `:109`; `storage.rules:20-21`.
-  - **Repro:** Drop `clip.mov` where `file.type === ""` (common on Windows). The toast says "Drop a video file". A file of 2 GB or more fails in Storage with a cryptic `storage/unauthorized`. There's no title `maxLength`, though YouTube allows 100 characters.
-  - **Suggested fix:**
-    - Accept by extension (`/\.(mp4|mov|m4v|webm)$/i`) when the type is empty, and send `contentType` `video/quicktime` or `video/mp4` accordingly.
-    - Check `file.size < 2 * 1024 ** 3` before uploading.
-    - Add `maxLength={100}` and a character counter on Title.
-    - Format checks are FEAT-011.
 
 ---
 
@@ -283,6 +149,7 @@ Priorities are for this channel: two editors at one short a day, one owner who p
     - [ ] Rules reject an editor update when the state isn't `changes_requested`, or when it changes `views` or `revenueCents`.
   - **Deploy needs:** Pages + rules.
   - **Open questions:** Should old revision files be deleted when the short goes live? (See FEAT-012.)
+  - **Note:** BUG-012 (22d154d) already added `resubmitFinalCut` in `dashboardService.ts`, a `ResubmitCut` control in `Queue.tsx`, and an editor update branch in `firestore.main.rules`. Extend those (add `revision` and `revisions`) rather than adding a second path.
 
 - [ ] FEAT-002 (priority: P1, effort: M) Auto posting slots: approved cuts post themselves at fixed times
   - **Why:** The owner is the bottleneck. Every short waits for someone to press Post. Fixed slots (for example 12:00 and 18:00 ET) keep a steady daily cadence, which matters for Shorts, and free the owner from daily posting.
@@ -595,4 +462,23 @@ Priorities are for this channel: two editors at one short a day, one owner who p
 
 ## Done
 
-_Nothing yet._
+- [x] BUG-001 (severity: high) Editor email with stray whitespace locks the editor out of their queue and Submit (done in 17d92a1). Emails are trimmed and lowercased in `withDerivedEmails` (on save and on read), and `currentEditor` compares normalized emails.
+- [x] BUG-002 (severity: high) A short stuck in `uploading` can't be recovered, and sync never links it (done in 7523990). `youtube.uploadStartedAt` added to the type and normalizer. The card shows "This upload looks stuck" with Reset after 15 min (queued or uploading). Sync links `uploading` records more than 20 min old. Deploy: functions.
+- [x] BUG-003 (severity: high) Money and views typed with symbols are silently saved as 0 (done in cd18ddc). `parseMoneyInput` / `parseCountInput` in `lib/format.ts` accept `$1,200.50` / `12,000`, and save is refused with a toast otherwise. Inputs get `aria-invalid`.
+- [x] BUG-004 (severity: medium) A scheduled post whose time has slipped goes public immediately instead of failing (done in cce5ed7). A requested but invalid or too-soon `publishAt` now fails with the "less than 15 minutes away" message. Deploy: functions.
+- [x] BUG-005 (severity: medium) The video edit form overwrites the whole `youtube` map with a stale copy (done in cd18ddc). New `updateVideoFields` writes `youtube.x` field paths. The edit form sends only changed fields, queue/link writes use field paths, and the link field is disabled while posting.
+- [x] BUG-006 (severity: medium) Cuts and links from deactivated or removed editors disappear from Queues and Overview (done in a6ae429). `editorRoster` / `editorLabel` in `lib/stats.ts`. Queue tabs include inactive or removed editors with open work (labeled, no Add link form), Videos tabs come from the videos, and Overview has a collapsed "Former editors" section.
+- [x] BUG-007 (severity: medium) "Open final cut" is blocked as a popup on iOS Safari and in strict browsers (done in e9c0982). `openFinalCut` opens the tab synchronously, then sets its URL. It closes the tab on error and toasts if pop-ups are blocked. The inline preview stays with FEAT-001.
+- [x] BUG-008 (severity: medium, security) Firestore and Storage rules trust `token.email` without `email_verified` (done in 3a3e403). `signedIn()` in `firestore.main.rules` and a new `ytVerified()` in `storage.rules` require `email_verified == true`. Personal-site collections otherwise unchanged. Deploy: rules.
+- [x] BUG-009 (severity: medium, temporary) HTTPS isn't live, but the OAuth callback and all links send users to `https://` (done in 4c409cb). `ytagentConnectYouTube` stores the caller's origin (Origin header or `returnTo`, checked against an allowlist of https/http ytagent and http://localhost:3000) in the state doc, and the callback redirects there. Unknown or invalid state still falls back to `DASHBOARD_URL` (https). Deploy: functions.
+- [x] BUG-010 (severity: medium, accessibility) Main navigation isn't keyboard or screen-reader accessible (done in 598ea81). Nav buttons and `aria-current` had already landed in 25d55ab. This adds `aria-controls` and closes the menu on Escape.
+- [x] BUG-011 (severity: medium) Revenue sync overwrites hand-entered revenue, including with 0 during the Analytics lag (done in a056323). Only rows present in the report are written. Manual revenue over 0 is replaced only by a positive YouTube value (old value kept in `revenueManualCents`). A positive value is never replaced by 0 within 3 days of publish. Only real changes are counted. Deploy: functions.
+- [x] BUG-012 (severity: medium) A "Changes requested" cut has no next step and inflates "Waiting to post" (done in 22d154d). Changes-requested cuts are excluded from "Waiting to post" and tab counts and shown as "N need changes". The editor's card shows a red note and "Upload a fixed version", which replaces the file on the same record and resets review to pending. New editor update rule is limited to those fields. Deploy: rules.
+- [x] BUG-013 (severity: low) The same YouTube video can be linked to two records, double counting views and revenue (done in 3f4f7dc). Linking (queue and edit form) refuses a video id already on another record. Sync marks the duplicate record with an error. Deploy: functions.
+- [x] BUG-014 (severity: low) The YouTube link parser misses Studio links, `youtu.be/ID/`, uppercase schemes, and nocookie embeds (done in 0325407). Parser handles Studio, nocookie embed, `youtu.be/ID/`, and uppercase schemes. Table test in `src/services/youtubeUpload.test.ts`, and test files are excluded from `tsc -p .` (no `@types/jest`).
+- [x] BUG-015 (severity: low) The inspiration link form accepts `https://` alone and any non-URL text after the scheme (done in 481e488). `parseLinkInput` requires a real http(s) URL with a dotted host and strips `si`, `feature`, `igsh`, and `utm_*`.
+- [x] BUG-019 (severity: low) The Pace input shows negative or decimal results, then save fails silently (done in 04d6e03). Pace is clamped to whole numbers of 0 or more as you type, with `step=1` and helper text.
+- [x] BUG-020 (severity: low) A person without an `id` gets a new random id on every snapshot (done in d09e4f8). A missing id falls back to `editor-<index>-<email or name slug>` (or `partner-…`).
+- [x] BUG-021 (severity: low) A blocked sign-in popup shows a raw Firebase error and has no fallback (done in 10982f8). `auth/popup-blocked` and unsupported-environment errors fall back to `signInWithRedirect`. Other auth codes get friendly text. Both buttons already shared `signInWithGoogle`.
+- [x] BUG-023 (severity: low, security) Anyone can craft a dashboard link that shows an arbitrary error toast (done in 523109c). `connectYouTube` sets `sessionStorage["ytagent:oauthPending"]`. Result params are honored only when it's set, and are always stripped.
+- [x] BUG-025 (severity: low) Submit rejects `.mov` files with an empty MIME type and has no client-side limits (done in c4288dd). Shared `lib/videoFile.ts` accepts mp4/m4v/mov/webm by extension when the MIME type is empty, blocks files of 2 GB or more before upload, and caps the title at 100 characters with a counter.
