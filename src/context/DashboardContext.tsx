@@ -88,6 +88,17 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => unsubscribe();
   }, [auth.isAuthenticated, auth.isOwner, seeded]);
 
+  useEffect(() => {
+    if (!auth.isAuthenticated || configStatus !== "loading") return undefined;
+    const timer = window.setTimeout(() => {
+      setConfigStatus("error");
+      setError(
+        "Couldn't reach the RPM Trivia database after 15 seconds. An ad blocker, privacy extension, or network filter is usually the cause: allow firestore.googleapis.com, then reload."
+      );
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [auth.isAuthenticated, configStatus]);
+
   const actualRole = useMemo<Role>(() => {
     if (!email) return "none";
     if (auth.isOwner || email === config.ownerEmail.toLowerCase() || email === OWNER_EMAIL) return "owner";

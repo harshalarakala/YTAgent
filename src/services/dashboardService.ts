@@ -54,7 +54,10 @@ export function subscribeConfig(
 ): () => void {
   return onSnapshot(
     CONFIG_DOC,
-    (snapshot) => onData(snapshot.exists() ? normalizeConfig(snapshot.data()) : null),
+    (snapshot) => {
+      if (!snapshot.exists() && snapshot.metadata.fromCache) return;
+      onData(snapshot.exists() ? normalizeConfig(snapshot.data()) : null);
+    },
     (error) => onError(error.message)
   );
 }
