@@ -45,10 +45,19 @@ export function formatDateTime(iso: string | null): string {
   }).format(date);
 }
 
-export function dollarsToCents(value: string): number {
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0) return 0;
-  return Math.round(amount * 100);
+/** "$1,200.50" → 120050 cents. Empty is 0; anything else that isn't a non-negative amount is null. */
+export function parseMoneyInput(value: string): number | null {
+  const cleaned = value.replace(/[$,\s]/g, "");
+  if (!cleaned) return 0;
+  if (!/^\d*\.?\d*$/.test(cleaned) || cleaned === ".") return null;
+  return Math.round(Number(cleaned) * 100);
+}
+
+/** "12,000" → 12000. Empty is 0; anything else that isn't a whole non-negative number is null. */
+export function parseCountInput(value: string): number | null {
+  const cleaned = value.replace(/[,\s]/g, "");
+  if (!cleaned) return 0;
+  return /^\d+$/.test(cleaned) ? Number(cleaned) : null;
 }
 
 export function centsToDollarInput(cents: number): string {

@@ -6,15 +6,16 @@ import { useAsyncAction } from "../lib/actions";
 import {
   centsToDollarInput,
   dateInputToIso,
-  dollarsToCents,
   formatDate,
   formatDateTime,
   formatMoney,
   formatViews,
   isoToDateInput,
+  parseCountInput,
+  parseMoneyInput,
 } from "../lib/format";
 import { compareNewest, runningViewsByVideo } from "../lib/stats";
-import { deleteVideo, updateVideo } from "../services/dashboardService";
+import { deleteVideo, updateVideoFields } from "../services/dashboardService";
 import { parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { VideoRecord, VideoStatus } from "../types";
 import { EmptyState, Field, GlassButton, PageIntro, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs } from "./ui";
@@ -140,38 +141,51 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
   const [uploadDate, setUploadDate] = useState(isoToDateInput(video.uploadDate));
   const [youtubeLink, setYoutubeLink] = useState(youtubeUrl(video) ?? "");
   const { busy, run } = useAsyncAction();
+  const viewCount = parseCountInput(views);
+  const revenueCents = parseMoneyInput(revenue);
+  const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
 
   const save = async () => {
+    if (viewCount === null) {
+      toast.error("Views must be a whole number like 1200");
+      return;
+    }
+    if (revenueCents === null) {
+      toast.error("Revenue must be a dollar amount like 12.50");
+      return;
+    }
     const videoId = youtubeLink.trim() ? parseYouTubeVideoId(youtubeLink) : null;
-    if (youtubeLink.trim() && !videoId) {
+    if (!posting && youtubeLink.trim() && !videoId) {
       toast.error("That doesn't look like a YouTube link or video id.");
       return;
     }
-    const revenueCents = dollarsToCents(revenue);
-    const relinked = videoId !== video.youtube.videoId;
-    const saved = await run(
-      "save",
-      () =>
-        updateVideo(video.id, {
-          title: title.trim() || video.title,
-          views: Math.max(0, Math.round(Number(views) || 0)),
-          revenueCents,
-          revenueSource: revenueCents === video.revenueCents ? video.revenueSource : "manual",
-          status,
-          uploadDate: dateInputToIso(uploadDate),
-          youtube: {
-            ...video.youtube,
-            videoId,
-            url: videoId ? shortsUrl(videoId) : null,
-            uploadState: videoId ? "uploaded" : relinked ? "not_started" : video.youtube.uploadState,
-            uploadError: relinked ? null : video.youtube.uploadError,
-            linkedBy: relinked ? (videoId ? "manual" : null) : video.youtube.linkedBy,
-            syncedAt: relinked ? null : video.youtube.syncedAt,
-          },
-        }),
-      "Saved",
-      "Could not save this short"
-    );
+
+    const fields: Record<string, unknown> = {};
+    const nextTitle = title.trim() || video.title;
+    if (nextTitle !== video.title) fields.title = nextTitle;
+    if (viewCount !== video.views) fields.views = viewCount;
+    if (revenueCents !== video.revenueCents) {
+      fields.revenueCents = revenueCents;
+      fields.revenueSource = "manual";
+    }
+    if (status !== video.status) fields.status = status;
+    if (uploadDate !== isoToDateInput(video.uploadDate)) fields.uploadDate = dateInputToIso(uploadDate);
+    if (!posting && videoId !== video.youtube.videoId) {
+      Object.assign(fields, {
+        "youtube.videoId": videoId,
+        "youtube.url": videoId ? shortsUrl(videoId) : null,
+        "youtube.uploadState": videoId ? "uploaded" : "not_started",
+        "youtube.uploadError": null,
+        "youtube.linkedBy": videoId ? "manual" : null,
+        "youtube.syncedAt": null,
+      });
+    }
+    if (!Object.keys(fields).length) {
+      onDone();
+      return;
+    }
+
+    const saved = await run("save", () => updateVideoFields(video.id, fields), "Saved", "Could not save this short");
     if (saved) onDone();
   };
 
@@ -195,10 +209,22 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
         </select>
       </Field>
       <Field label="Views">
-        <input className="field-input" inputMode="numeric" value={views} onChange={(event) => setViews(event.target.value)} />
+        <input
+          className="field-input"
+          inputMode="numeric"
+          aria-invalid={viewCount === null}
+          value={views}
+          onChange={(event) => setViews(event.target.value)}
+        />
       </Field>
       <Field label="Revenue (USD)">
-        <input className="field-input" inputMode="decimal" value={revenue} onChange={(event) => setRevenue(event.target.value)} />
+        <input
+          className="field-input"
+          inputMode="decimal"
+          aria-invalid={revenueCents === null}
+          value={revenue}
+          onChange={(event) => setRevenue(event.target.value)}
+        />
       </Field>
       <Field label="Upload date">
         <input className="field-input" type="date" value={uploadDate} onChange={(event) => setUploadDate(event.target.value)} />
@@ -206,9 +232,10 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
       <Field label="YouTube link">
         <input
           className="field-input"
-          value={youtubeLink}
+          value={posting ? "" : youtubeLink}
+          disabled={posting}
           onChange={(event) => setYoutubeLink(event.target.value)}
-          placeholder="https://youtube.com/shorts/…"
+          placeholder={posting ? "Posting in progress" : "https://youtube.com/shorts/…"}
         />
       </Field>
       {video.youtube.syncedAt ? (

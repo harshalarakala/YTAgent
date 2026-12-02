@@ -139,6 +139,12 @@ export async function updateVideo(id: string, patch: VideoPatch): Promise<void> 
   await updateDoc(doc(VIDEOS, id), { ...patch, updatedAt: new Date().toISOString() });
 }
 
+/** Writes only the given fields. Use "youtube.x" paths so fields the Cloud Functions write meanwhile aren't overwritten. */
+export async function updateVideoFields(id: string, fields: Record<string, unknown>): Promise<void> {
+  guardWrite();
+  await updateDoc(doc(VIDEOS, id), { ...fields, updatedAt: new Date().toISOString() });
+}
+
 export async function deleteVideo(id: string): Promise<void> {
   guardWrite();
   await deleteDoc(doc(VIDEOS, id));

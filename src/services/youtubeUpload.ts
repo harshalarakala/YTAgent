@@ -1,6 +1,6 @@
 import { httpsCallable } from "firebase/functions";
 import { DashboardConfig, VideoRecord, YouTubePrivacy, YouTubeSyncSummary } from "../types";
-import { updateVideo } from "./dashboardService";
+import { updateVideoFields } from "./dashboardService";
 import { functions } from "./firebaseConfig";
 
 export const DEFAULT_DESCRIPTION = "#shorts #trivia #rpmtrivia";
@@ -48,36 +48,30 @@ export interface PostOptions {
 
 /** Queues the short; the ytagentPostQueuedShort Cloud Function uploads it from storagePath. */
 export async function queueYouTubeUpload(video: VideoRecord, config: DashboardConfig, options: PostOptions): Promise<void> {
-  await updateVideo(video.id, {
+  await updateVideoFields(video.id, {
     status: "queued",
-    youtube: {
-      ...video.youtube,
-      channelId: config.channel.channelId,
-      title: options.title.trim() || video.title,
-      description: options.description,
-      privacyStatus: options.privacyStatus,
-      publishAt: options.publishAt,
-      uploadState: "queued",
-      uploadError: null,
-      queuedAt: new Date().toISOString(),
-    },
+    "youtube.channelId": config.channel.channelId,
+    "youtube.title": options.title.trim() || video.title,
+    "youtube.description": options.description,
+    "youtube.privacyStatus": options.privacyStatus,
+    "youtube.publishAt": options.publishAt,
+    "youtube.uploadState": "queued",
+    "youtube.uploadError": null,
+    "youtube.queuedAt": new Date().toISOString(),
   });
 }
 
 export async function linkPostedVideo(video: VideoRecord, linkOrId: string, uploadDate: string | null): Promise<void> {
   const videoId = parseYouTubeVideoId(linkOrId);
   if (!videoId) throw new Error("That doesn't look like a YouTube link or video id.");
-  await updateVideo(video.id, {
+  await updateVideoFields(video.id, {
     status: "uploaded",
     uploadDate: uploadDate ?? video.uploadDate ?? new Date().toISOString(),
-    youtube: {
-      ...video.youtube,
-      videoId,
-      url: shortsUrl(videoId),
-      uploadState: "uploaded",
-      uploadError: null,
-      linkedBy: "manual",
-    },
+    "youtube.videoId": videoId,
+    "youtube.url": shortsUrl(videoId),
+    "youtube.uploadState": "uploaded",
+    "youtube.uploadError": null,
+    "youtube.linkedBy": "manual",
   });
 }
 
