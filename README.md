@@ -26,12 +26,16 @@ At GoDaddy (nameservers `domaincontrol.com`), add the same kind of record used b
 | --- | --- | --- |
 | CNAME | `ytagent` | `harshalarakala.github.io` |
 
-GitHub Pages also serves the project at `https://harshalarakala.github.io/YTAgent/` before the custom domain certificate is ready.
+Until that record exists, `https://harshalarakala.github.io/YTAgent/` redirects to the custom domain and does not load.
 
 ## Access
 
-- Owner: `harshal.arakala@gmail.com`
-- Editors and the partner sign in with the Google emails saved in Settings
-- Counts are not hardcoded. Defaults are 2 editors, 1 partner, and 1 short per editor per day
+- Owner: `harshal.arakala@gmail.com`. Sends inspiration links, reviews cuts, posts to YouTube, records views and revenue
+- Management partner: sees every queue, video, and payment, and reviews cuts. Does not post or edit money
+- Editors: see only their own queue, and submit final cuts against an inspiration link
+- Everyone signs in with the Google email saved in Settings
+- Counts are not hardcoded. Defaults are 2 editors, 1 management partner, and 1 short per editor per day
+
+Each editor has their own queue: inspiration links to copy (`ytagent_inspirations`) and final cuts waiting to be posted (`ytagent_videos`).
 
 YouTube uploading is a queued job (`youtube.uploadState = "queued"`). The browser does not call the YouTube Data API. See `src/services/youtubeUpload.ts`.

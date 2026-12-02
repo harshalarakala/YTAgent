@@ -1,26 +1,46 @@
 import React, { useMemo, useState } from "react";
 import { toast } from "react-toastify";
+import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { centsToDollarInput, dateInputToIso, dollarsToCents, formatDate, formatMoney, formatViews, isoToDateInput } from "../lib/format";
 import { compareNewest, runningViewsByVideo, totalsForEditor } from "../lib/stats";
 import { deleteVideo, updateVideo } from "../services/dashboardService";
 import { VideoRecord, VideoStatus } from "../types";
-import { Field, GlassButton, PageIntro, StatusBadge } from "./ui";
+import { Field, GlassButton, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
 
 const STATUSES: VideoStatus[] = ["submitted", "ready", "queued", "uploaded", "live"];
 
 const VideoLog: React.FC = () => {
-  const { config, visibleVideos, role } = useDashboard();
-  const ordered = useMemo(() => [...visibleVideos].sort(compareNewest), [visibleVideos]);
-  const running = useMemo(() => runningViewsByVideo(visibleVideos), [visibleVideos]);
+  const { config, videos, role } = useDashboard();
+  const [editorId, setEditorId] = useState("all");
+  const running = useMemo(() => runningViewsByVideo(videos), [videos]);
+  const ordered = useMemo(
+    () => videos.filter((video) => editorId === "all" || video.editorId === editorId).sort(compareNewest),
+    [editorId, videos]
+  );
+  const editors = activePeople(config.editors);
 
   return (
     <div>
       <PageIntro
         eyebrow={config.channel.name}
         title="Video log"
-        body="Each row keeps the editor, partner, views, and revenue. Running views are that editor's total through the short, oldest first."
+        body="Each short with its editor, views, and revenue. Running views are that editor's total through the short, oldest first."
       />
+      {canOversee(role) && editors.length > 1 && (
+        <Tabs
+          value={editorId}
+          onChange={setEditorId}
+          items={[
+            { id: "all", label: "All editors", count: videos.length },
+            ...editors.map((editor) => ({
+              id: editor.id,
+              label: editor.name,
+              count: videos.filter((video) => video.editorId === editor.id).length,
+            })),
+          ]}
+        />
+      )}
       {ordered.length === 0 ? (
         <p className="text-gray-600">No shorts yet. Final cuts show up here after an editor submits one.</p>
       ) : (
@@ -30,7 +50,7 @@ const VideoLog: React.FC = () => {
               key={video.id}
               video={video}
               runningViews={running.get(video.id) ?? video.views}
-              editorTotal={totalsForEditor(visibleVideos, video.editorId).views}
+              editorTotal={totalsForEditor(videos, video.editorId).views}
               canEdit={role === "owner"}
             />
           ))}
@@ -60,10 +80,10 @@ function VideoRow({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold text-gray-900">{video.title}</h2>
             <StatusBadge status={video.status} />
+            <ReviewBadge state={video.review.state} />
           </div>
           <p className="mt-1 text-sm text-gray-600">
-            {video.editorName}
-            {video.partnerName ? ` · ${video.partnerName}` : ""} · {formatDate(video.uploadDate || video.submittedAt)}
+            {video.editorName} · {formatDate(video.uploadDate || video.submittedAt)}
           </p>
         </div>
         <dl className="grid grid-cols-3 gap-4 text-sm sm:text-right">
@@ -96,19 +116,16 @@ function VideoRow({
 }
 
 function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void }) {
-  const { config } = useDashboard();
   const [title, setTitle] = useState(video.title);
   const [views, setViews] = useState(String(video.views));
   const [revenue, setRevenue] = useState(centsToDollarInput(video.revenueCents));
   const [status, setStatus] = useState<VideoStatus>(video.status);
   const [uploadDate, setUploadDate] = useState(isoToDateInput(video.uploadDate));
-  const [partnerId, setPartnerId] = useState(video.partnerId ?? "");
   const [youtubeId, setYoutubeId] = useState(video.youtube.videoId ?? "");
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
     setSaving(true);
-    const partner = config.partners.find((person) => person.id === partnerId) ?? null;
     try {
       await updateVideo(video.id, {
         title: title.trim() || video.title,
@@ -116,9 +133,6 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
         revenueCents: dollarsToCents(revenue),
         status,
         uploadDate: dateInputToIso(uploadDate),
-        partnerId: partner?.id ?? null,
-        partnerEmail: partner?.email.trim().toLowerCase() || null,
-        partnerName: partner?.name ?? null,
         youtube: {
           ...video.youtube,
           videoId: youtubeId.trim() || null,
@@ -149,12 +163,11 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
       <Field label="Title">
         <input className="field-input" value={title} onChange={(event) => setTitle(event.target.value)} />
       </Field>
-      <Field label="Partner">
-        <select className="field-input" value={partnerId} onChange={(event) => setPartnerId(event.target.value)}>
-          <option value="">None</option>
-          {config.partners.map((partner) => (
-            <option key={partner.id} value={partner.id}>
-              {partner.name}
+      <Field label="Status">
+        <select className="field-input" value={status} onChange={(event) => setStatus(event.target.value as VideoStatus)}>
+          {STATUSES.map((item) => (
+            <option key={item} value={item}>
+              {item}
             </option>
           ))}
         </select>
@@ -164,15 +177,6 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
       </Field>
       <Field label="Revenue (USD)">
         <input className="field-input" inputMode="decimal" value={revenue} onChange={(event) => setRevenue(event.target.value)} />
-      </Field>
-      <Field label="Status">
-        <select className="field-input" value={status} onChange={(event) => setStatus(event.target.value as VideoStatus)}>
-          {STATUSES.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
       </Field>
       <Field label="Upload date">
         <input className="field-input" type="date" value={uploadDate} onChange={(event) => setUploadDate(event.target.value)} />

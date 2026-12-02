@@ -1,52 +1,56 @@
 import React, { useMemo } from "react";
 import { motion } from "framer-motion";
-import { activePeople } from "../config/defaults";
+import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews } from "../lib/format";
-import { sumTotals, totalsForEditor, totalsForPartner } from "../lib/stats";
+import { isAwaitingUpload, sumTotals, totalsForEditor } from "../lib/stats";
 import { PageIntro, StatCard } from "./ui";
 
 const Overview: React.FC = () => {
-  const { config, visibleVideos, role, user } = useDashboard();
-  const editors = activePeople(config.editors).filter((editor) => {
-    if (role === "owner") return true;
-    if (role === "editor") return editor.email.toLowerCase() === (user?.email || "").toLowerCase();
-    return visibleVideos.some((video) => video.editorId === editor.id);
-  });
-  const partners = activePeople(config.partners).filter((partner) => {
-    if (role === "owner") return true;
-    return visibleVideos.some((video) => video.partnerId === partner.id);
-  });
-  const totals = useMemo(() => sumTotals(visibleVideos), [visibleVideos]);
-  const dailyShorts = editors.length * config.cadence.shortsPerEditorPerDay;
-  const scope = role === "owner" ? "Across every editor" : role === "partner" ? "Shorts attributed to you" : "Your shorts";
+  const { config, videos, inspirations, role, user } = useDashboard();
+  const email = (user?.email || "").toLowerCase();
+  const editors = activePeople(config.editors).filter(
+    (editor) => canOversee(role) || editor.email.toLowerCase() === email
+  );
+  const totals = useMemo(() => sumTotals(videos), [videos]);
+  const waiting = videos.filter(isAwaitingUpload);
+  const needsReview = waiting.filter((video) => video.review.state === "pending").length;
+  const openLinks = inspirations.filter((item) => item.status === "assigned" || item.status === "in_progress");
+  const perDay = config.cadence.shortsPerEditorPerDay;
+  const scope = canOversee(role) ? "Across every editor" : "Your shorts";
 
   return (
     <div>
       <PageIntro
         eyebrow="YTAgent"
         title={config.channel.name}
-        body={`${scope} on ${config.channel.name}. Editors, partners, and the daily short count come from dashboard settings.`}
+        body={
+          canOversee(role)
+            ? `Money and views across every editor on ${config.channel.name}, plus what is waiting in each queue.`
+            : `Your shorts on ${config.channel.name}, and what is waiting in your queue.`
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Money earned" value={formatMoney(totals.revenueCents)} detail={scope} />
-        <StatCard label="Views" value={formatViews(totals.views)} detail={`${formatViews(totals.count)} shorts in this view`} />
+        <StatCard label="Views" value={formatViews(totals.views)} detail={`${formatViews(totals.count)} short${totals.count === 1 ? "" : "s"}`} />
         <StatCard
-          label="Editors"
-          value={String(editors.length)}
-          detail={`${config.cadence.shortsPerEditorPerDay} short${config.cadence.shortsPerEditorPerDay === 1 ? "" : "s"} per editor each day`}
+          label="Waiting to post"
+          value={String(waiting.length)}
+          detail={`${needsReview} still need${needsReview === 1 ? "s" : ""} review`}
         />
         <StatCard
           label="Daily shorts"
-          value={String(dailyShorts)}
-          detail={`${partners.length} active partner${partners.length === 1 ? "" : "s"}`}
+          value={String(editors.length * perDay)}
+          detail={`${editors.length} editor${editors.length === 1 ? "" : "s"} × ${perDay} a day · ${openLinks.length} open link${openLinks.length === 1 ? "" : "s"}`}
         />
       </div>
 
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         {editors.map((editor, index) => {
-          const editorTotals = totalsForEditor(visibleVideos, editor.id);
+          const editorTotals = totalsForEditor(videos, editor.id);
+          const editorLinks = openLinks.filter((item) => item.editorId === editor.id).length;
+          const editorWaiting = waiting.filter((video) => video.editorId === editor.id).length;
           return (
             <motion.article
               key={editor.id}
@@ -71,27 +75,13 @@ const Overview: React.FC = () => {
                   <dd className="mt-1 font-bold text-gray-900">{editorTotals.count}</dd>
                 </div>
               </dl>
+              <p className="mt-4 text-sm text-gray-600">
+                Queue: {editorLinks} link{editorLinks === 1 ? "" : "s"} to copy · {editorWaiting} cut{editorWaiting === 1 ? "" : "s"} to post
+              </p>
             </motion.article>
           );
         })}
       </div>
-
-      {partners.length > 0 && (
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {partners.map((partner) => {
-            const partnerTotals = totalsForPartner(visibleVideos, partner.id);
-            return (
-              <article key={partner.id} className="liquid-glass-card p-5">
-                <p className="text-sm font-medium text-gray-500">Partner</p>
-                <h2 className="mt-1 text-2xl font-extrabold text-gray-900">{partner.name}</h2>
-                <p className="mt-3 text-sm text-gray-600">
-                  {formatMoney(partnerTotals.revenueCents)} · {formatViews(partnerTotals.views)} views · {partnerTotals.count} short{partnerTotals.count === 1 ? "" : "s"}
-                </p>
-              </article>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 };

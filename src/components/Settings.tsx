@@ -5,6 +5,8 @@ import { useDashboard } from "../context/DashboardContext";
 import { DashboardConfig, Person } from "../types";
 import { Field, GlassButton, PageIntro } from "./ui";
 
+type PeopleKind = "editors" | "managementPartners";
+
 const Settings: React.FC = () => {
   const { config, saveConfig } = useDashboard();
   const [draft, setDraft] = useState<DashboardConfig>(config);
@@ -14,25 +16,22 @@ const Settings: React.FC = () => {
     setDraft(config);
   }, [config]);
 
-  const updatePerson = (kind: "editors" | "partners", id: string, patch: Partial<Person>) => {
+  const updatePerson = (kind: PeopleKind, id: string, patch: Partial<Person>) => {
     setDraft((current) => ({
       ...current,
       [kind]: current[kind].map((person) => (person.id === id ? { ...person, ...patch } : person)),
     }));
   };
 
-  const addPerson = (kind: "editors" | "partners") => {
-    const label = kind === "editors" ? "Editor" : "Partner";
+  const addPerson = (kind: PeopleKind) => {
+    const label = kind === "editors" ? "editor" : "management partner";
     setDraft((current) => ({
       ...current,
-      [kind]: [
-        ...current[kind],
-        { id: crypto.randomUUID(), name: `New ${label.toLowerCase()}`, email: "", active: true },
-      ],
+      [kind]: [...current[kind], { id: crypto.randomUUID(), name: `New ${label}`, email: "", active: true }],
     }));
   };
 
-  const removePerson = (kind: "editors" | "partners", id: string) => {
+  const removePerson = (kind: PeopleKind, id: string) => {
     setDraft((current) => ({
       ...current,
       [kind]: current[kind].filter((person) => person.id !== id),
@@ -58,14 +57,14 @@ const Settings: React.FC = () => {
   };
 
   const activeEditors = activePeople(draft.editors).length;
-  const activePartners = activePeople(draft.partners).length;
+  const activePartners = activePeople(draft.managementPartners).length;
 
   return (
     <form onSubmit={save}>
       <PageIntro
         eyebrow="Settings"
         title={draft.channel.name}
-        body="Editor count, partner count, and the daily short pace are stored here. The rest of the dashboard reads this record."
+        body="Editors, management partners, and the daily short pace are stored here. The rest of the dashboard reads this record."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -114,24 +113,26 @@ const Settings: React.FC = () => {
             {activeEditors} active {activeEditors === 1 ? "editor" : "editors"} × {draft.cadence.shortsPerEditorPerDay || 0} ={" "}
             {activeEditors * (Number(draft.cadence.shortsPerEditorPerDay) || 0)}{" "}
             {activeEditors * (Number(draft.cadence.shortsPerEditorPerDay) || 0) === 1 ? "short" : "shorts"} a day.{" "}
-            {activePartners} active {activePartners === 1 ? "partner" : "partners"}.
+            {activePartners} active {activePartners === 1 ? "management partner" : "management partners"}.
           </p>
         </section>
       </div>
 
       <PeopleEditor
         title={`Editors (${activeEditors} active)`}
+        description="Each editor gets their own queue. They see their inspiration links and submit final cuts."
         people={draft.editors}
         onAdd={() => addPerson("editors")}
         onChange={(id, patch) => updatePerson("editors", id, patch)}
         onRemove={(id) => removePerson("editors", id)}
       />
       <PeopleEditor
-        title={`Partners (${activePartners} active)`}
-        people={draft.partners}
-        onAdd={() => addPerson("partners")}
-        onChange={(id, patch) => updatePerson("partners", id, patch)}
-        onRemove={(id) => removePerson("partners", id)}
+        title={`Management partners (${activePartners} active)`}
+        description="Sees every queue, video, and payment. Can open and review cuts. Cannot post, edit money, or change settings."
+        people={draft.managementPartners}
+        onAdd={() => addPerson("managementPartners")}
+        onChange={(id, patch) => updatePerson("managementPartners", id, patch)}
+        onRemove={(id) => removePerson("managementPartners", id)}
       />
 
       <div className="mt-4">
@@ -145,12 +146,14 @@ const Settings: React.FC = () => {
 
 function PeopleEditor({
   title,
+  description,
   people,
   onAdd,
   onChange,
   onRemove,
 }: {
   title: string;
+  description: string;
   people: Person[];
   onAdd: () => void;
   onChange: (id: string, patch: Partial<Person>) => void;
@@ -158,8 +161,11 @@ function PeopleEditor({
 }) {
   return (
     <section className="liquid-glass-card mt-4 p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+          <p className="mt-1 text-sm text-gray-600">{description}</p>
+        </div>
         <GlassButton type="button" onClick={onAdd}>
           Add
         </GlassButton>

@@ -1,6 +1,6 @@
 import React from "react";
 import { trackGlass } from "../lib/glass";
-import { VideoStatus } from "../types";
+import { InspirationStatus, ReviewState, VideoStatus } from "../types";
 
 const STATUS_STYLES: Record<VideoStatus, string> = {
   submitted: "bg-gray-100 text-gray-700",
@@ -23,6 +23,79 @@ export function StatusBadge({ status }: { status: VideoStatus }) {
     <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS_STYLES[status]}`}>
       {STATUS_LABELS[status]}
     </span>
+  );
+}
+
+const REVIEW_STYLES: Record<ReviewState, string> = {
+  pending: "bg-gray-100 text-gray-600",
+  approved: "bg-emerald-50 text-emerald-700",
+  changes_requested: "bg-red-50 text-red-700",
+};
+
+const REVIEW_LABELS: Record<ReviewState, string> = {
+  pending: "Review pending",
+  approved: "Approved",
+  changes_requested: "Changes requested",
+};
+
+export function ReviewBadge({ state }: { state: ReviewState }) {
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${REVIEW_STYLES[state]}`}>
+      {REVIEW_LABELS[state]}
+    </span>
+  );
+}
+
+const INSPIRATION_STYLES: Record<InspirationStatus, string> = {
+  assigned: "bg-blue-50 text-blue-700",
+  in_progress: "bg-amber-50 text-amber-800",
+  submitted: "bg-emerald-50 text-emerald-700",
+  skipped: "bg-gray-100 text-gray-500",
+};
+
+const INSPIRATION_LABELS: Record<InspirationStatus, string> = {
+  assigned: "To do",
+  in_progress: "Editing",
+  submitted: "Cut submitted",
+  skipped: "Skipped",
+};
+
+export function InspirationBadge({ status }: { status: InspirationStatus }) {
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${INSPIRATION_STYLES[status]}`}>
+      {INSPIRATION_LABELS[status]}
+    </span>
+  );
+}
+
+export function Tabs({
+  items,
+  value,
+  onChange,
+}: {
+  items: { id: string; label: string; count?: number }[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onChange(item.id)}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              active ? "bg-gray-900 font-semibold text-white" : "font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+            }`}
+          >
+            {item.label}
+            {item.count !== undefined ? <span className={active ? "ml-2 text-gray-300" : "ml-2 text-gray-400"}>{item.count}</span> : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

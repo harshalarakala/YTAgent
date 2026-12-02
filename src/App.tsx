@@ -10,6 +10,7 @@ import SubmitCut from "./components/SubmitCut";
 import VideoLog from "./components/VideoLog";
 import { AppContext, SectionProvider } from "./context/AppContext";
 import { DashboardProvider, useDashboard } from "./context/DashboardContext";
+import { Role } from "./types";
 
 const App: React.FC = () => {
   return (
@@ -94,14 +95,14 @@ const SectionBody: React.FC = () => {
   );
 };
 
-function renderSection(section: string, role: string) {
+function renderSection(section: string, role: Role) {
   switch (section) {
     case "videos":
       return <VideoLog />;
     case "queue":
-      return role === "partner" ? <Overview /> : <Queue />;
+      return <Queue />;
     case "submit":
-      return role === "partner" ? <Overview /> : <SubmitCut />;
+      return role === "editor" ? <SubmitCut /> : <Overview />;
     case "settings":
       return role === "owner" ? <Settings /> : <Overview />;
     default:

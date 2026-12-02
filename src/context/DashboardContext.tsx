@@ -6,9 +6,10 @@ import {
   saveDashboardConfig,
   seedDashboardConfig,
   subscribeConfig,
+  subscribeInspirations,
   subscribeVideos,
 } from "../services/dashboardService";
-import { DashboardConfig, Role, VideoRecord } from "../types";
+import { DashboardConfig, InspirationRecord, Role, VideoRecord } from "../types";
 
 type ConfigStatus = "loading" | "ready" | "missing" | "error";
 
@@ -16,7 +17,7 @@ interface DashboardContextValue {
   config: DashboardConfig;
   configStatus: ConfigStatus;
   videos: VideoRecord[];
-  visibleVideos: VideoRecord[];
+  inspirations: InspirationRecord[];
   loading: boolean;
   error: string | null;
   role: Role;
@@ -31,8 +32,10 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [config, setConfig] = useState<DashboardConfig>(DEFAULT_CONFIG);
   const [configStatus, setConfigStatus] = useState<ConfigStatus>("loading");
   const [videos, setVideos] = useState<VideoRecord[]>([]);
+  const [inspirations, setInspirations] = useState<InspirationRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
+  const email = auth.user?.email?.toLowerCase() ?? "";
 
   useEffect(() => {
     if (!auth.isAuthenticated) {
@@ -65,33 +68,31 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => unsubscribe();
   }, [auth.isAuthenticated, auth.isOwner, seeded]);
 
-  useEffect(() => {
-    if (!auth.isAuthenticated) return undefined;
-    return subscribeVideos(setVideos, setError);
-  }, [auth.isAuthenticated]);
-
   const role = useMemo<Role>(() => {
-    const email = auth.user?.email?.toLowerCase();
     if (!email) return "none";
     if (auth.isOwner || email === config.ownerEmail.toLowerCase() || email === OWNER_EMAIL) return "owner";
+    if (config.managementPartnerEmails.includes(email)) return "management_partner";
     if (config.editorEmails.includes(email)) return "editor";
-    if (config.partnerEmails.includes(email)) return "partner";
     return "none";
-  }, [auth.isOwner, auth.user?.email, config.editorEmails, config.ownerEmail, config.partnerEmails]);
+  }, [auth.isOwner, config.editorEmails, config.managementPartnerEmails, config.ownerEmail, email]);
 
-  const visibleVideos = useMemo(() => {
-    const email = auth.user?.email?.toLowerCase() ?? "";
-    if (role === "owner") return videos;
-    if (role === "editor") return videos.filter((video) => video.editorEmail === email);
-    if (role === "partner") return videos.filter((video) => video.partnerEmail === email);
-    return [];
-  }, [auth.user?.email, role, videos]);
+  useEffect(() => {
+    setVideos([]);
+    setInspirations([]);
+    if (role === "none" || configStatus !== "ready") return undefined;
+    const stopVideos = subscribeVideos(role, email, setVideos, setError);
+    const stopInspirations = subscribeInspirations(role, email, setInspirations, setError);
+    return () => {
+      stopVideos();
+      stopInspirations();
+    };
+  }, [configStatus, email, role]);
 
   const value: DashboardContextValue = {
     config,
     configStatus,
     videos,
-    visibleVideos,
+    inspirations,
     loading: auth.isLoading || (auth.isAuthenticated && configStatus === "loading"),
     error,
     role,

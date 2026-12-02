@@ -1,5 +1,6 @@
 import React, { useContext, useState } from "react";
 import { toast } from "react-toastify";
+import { ROLE_LABELS } from "../config/defaults";
 import { AppContext } from "../context/AppContext";
 import { useDashboard } from "../context/DashboardContext";
 import { trackGlass } from "../lib/glass";
@@ -13,12 +14,16 @@ const NavBar: React.FC = () => {
   if (!app) throw new Error("NavBar must be used within a SectionProvider");
   const { state, dispatch } = app;
 
-  const items = [
-    { id: "overview", label: "Overview" },
-    { id: "videos", label: "Videos" },
-    ...(role === "owner" || role === "editor" ? [{ id: "queue", label: "Queue" }, { id: "submit", label: "Submit" }] : []),
-    ...(role === "owner" ? [{ id: "settings", label: "Settings" }] : []),
-  ];
+  const items =
+    role === "none"
+      ? []
+      : [
+          { id: "overview", label: "Overview" },
+          { id: "queue", label: role === "editor" ? "My queue" : "Queues" },
+          { id: "videos", label: "Videos" },
+          ...(role === "editor" ? [{ id: "submit", label: "Submit" }] : []),
+          ...(role === "owner" ? [{ id: "settings", label: "Settings" }] : []),
+        ];
 
   const go = (section: string) => {
     dispatch({ type: "SET_SECTION", payload: section });
@@ -81,7 +86,10 @@ const NavBar: React.FC = () => {
             </button>
           ) : (
             <>
-              <span className="hidden max-w-[180px] truncate text-xs text-gray-600 xl:inline">{user.email}</span>
+              <span className="hidden max-w-[240px] truncate text-xs text-gray-600 xl:inline">
+                {role !== "none" ? `${ROLE_LABELS[role]} · ` : ""}
+                {user.email}
+              </span>
               <button
                 onClick={() => signOut()}
                 onMouseMove={trackGlass}

@@ -1,5 +1,9 @@
 export type VideoStatus = "submitted" | "ready" | "queued" | "uploaded" | "live";
 
+export type ReviewState = "pending" | "approved" | "changes_requested";
+
+export type InspirationStatus = "assigned" | "in_progress" | "submitted" | "skipped";
+
 export type YouTubeUploadState =
   | "not_started"
   | "queued"
@@ -30,10 +34,10 @@ export interface DashboardConfig {
   channel: ChannelConfig;
   cadence: CadenceConfig;
   editors: Person[];
-  partners: Person[];
+  managementPartners: Person[];
   ownerEmail: string;
   editorEmails: string[];
-  partnerEmails: string[];
+  managementPartnerEmails: string[];
 }
 
 export interface YouTubeMeta {
@@ -46,20 +50,27 @@ export interface YouTubeMeta {
   queuedAt: string | null;
 }
 
+export interface ReviewMeta {
+  state: ReviewState;
+  note: string;
+  reviewerEmail: string | null;
+  reviewedAt: string | null;
+}
+
 export interface VideoRecord {
   id: string;
   editorId: string;
   editorEmail: string;
   editorName: string;
-  partnerId: string | null;
-  partnerEmail: string | null;
-  partnerName: string | null;
+  inspirationId: string | null;
+  inspirationUrl: string | null;
   title: string;
   uploadDate: string | null;
   submittedAt: string;
   views: number;
   revenueCents: number;
   status: VideoStatus;
+  review: ReviewMeta;
   fileName: string;
   storagePath: string;
   contentType: string;
@@ -71,4 +82,19 @@ export interface VideoRecord {
 
 export type VideoPatch = Partial<Omit<VideoRecord, "id" | "createdAt">>;
 
-export type Role = "owner" | "editor" | "partner" | "none";
+export interface InspirationRecord {
+  id: string;
+  editorId: string;
+  editorEmail: string;
+  editorName: string;
+  url: string;
+  note: string;
+  status: InspirationStatus;
+  videoId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type InspirationPatch = Partial<Omit<InspirationRecord, "id" | "createdAt">>;
+
+export type Role = "owner" | "editor" | "management_partner" | "none";

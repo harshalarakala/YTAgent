@@ -21,10 +21,6 @@ export function totalsForEditor(videos: VideoRecord[], editorId: string): Totals
   return sumTotals(videos.filter((video) => video.editorId === editorId));
 }
 
-export function totalsForPartner(videos: VideoRecord[], partnerId: string): Totals {
-  return sumTotals(videos.filter((video) => video.partnerId === partnerId));
-}
-
 export function runningViewsByVideo(videos: VideoRecord[]): Map<string, number> {
   const grouped = new Map<string, VideoRecord[]>();
   videos.forEach((video) => {
@@ -51,4 +47,8 @@ function chronology(video: VideoRecord): string {
 
 export function compareNewest(a: VideoRecord, b: VideoRecord): number {
   return chronology(b).localeCompare(chronology(a));
+}
+
+export function isAwaitingUpload(video: VideoRecord): boolean {
+  return video.status === "submitted" || video.status === "ready" || video.status === "queued";
 }

@@ -1,18 +1,27 @@
-import { User } from "firebase/auth";
 import {
   collection,
+  CollectionReference,
   deleteDoc,
   doc,
   DocumentData,
   onSnapshot,
+  query,
+  Query,
   setDoc,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { DEFAULT_CONFIG, withDerivedEmails } from "../config/defaults";
 import {
   DashboardConfig,
+  InspirationPatch,
+  InspirationRecord,
+  InspirationStatus,
   Person,
+  ReviewMeta,
+  ReviewState,
+  Role,
   VideoPatch,
   VideoRecord,
   VideoStatus,
@@ -24,6 +33,7 @@ import { auth, db, storage } from "./firebaseConfig";
 
 const CONFIG_DOC = doc(db, "ytagent_config", "dashboard");
 const VIDEOS = collection(db, "ytagent_videos");
+const INSPIRATIONS = collection(db, "ytagent_inspirations");
 
 export function subscribeConfig(
   onData: (config: DashboardConfig | null) => void,
@@ -31,28 +41,39 @@ export function subscribeConfig(
 ): () => void {
   return onSnapshot(
     CONFIG_DOC,
-    (snapshot) => {
-      if (!snapshot.exists()) {
-        onData(null);
-        return;
-      }
-      onData(normalizeConfig(snapshot.data()));
-    },
+    (snapshot) => onData(snapshot.exists() ? normalizeConfig(snapshot.data()) : null),
     (error) => onError(error.message)
   );
 }
 
 export function subscribeVideos(
+  role: Role,
+  email: string,
   onData: (videos: VideoRecord[]) => void,
   onError: (message: string) => void
 ): () => void {
   return onSnapshot(
-    VIDEOS,
-    (snapshot) => {
-      onData(snapshot.docs.map((item) => normalizeVideo(item.id, item.data())));
-    },
+    scoped(VIDEOS, role, email),
+    (snapshot) => onData(snapshot.docs.map((item) => normalizeVideo(item.id, item.data()))),
     (error) => onError(error.message)
   );
+}
+
+export function subscribeInspirations(
+  role: Role,
+  email: string,
+  onData: (items: InspirationRecord[]) => void,
+  onError: (message: string) => void
+): () => void {
+  return onSnapshot(
+    scoped(INSPIRATIONS, role, email),
+    (snapshot) => onData(snapshot.docs.map((item) => normalizeInspiration(item.id, item.data()))),
+    (error) => onError(error.message)
+  );
+}
+
+function scoped(source: CollectionReference, role: Role, email: string): Query | CollectionReference {
+  return role === "editor" ? query(source, where("editorEmail", "==", email)) : source;
 }
 
 export async function seedDashboardConfig(): Promise<void> {
@@ -95,19 +116,55 @@ export async function createVideo(record: VideoRecord): Promise<void> {
 }
 
 export async function updateVideo(id: string, patch: VideoPatch): Promise<void> {
-  await updateDoc(doc(VIDEOS, id), {
-    ...patch,
-    updatedAt: new Date().toISOString(),
-  });
+  await updateDoc(doc(VIDEOS, id), { ...patch, updatedAt: new Date().toISOString() });
 }
 
 export async function deleteVideo(id: string): Promise<void> {
   await deleteDoc(doc(VIDEOS, id));
 }
 
+export async function reviewVideo(id: string, state: ReviewState, note: string): Promise<void> {
+  const now = new Date().toISOString();
+  await updateDoc(doc(VIDEOS, id), {
+    review: {
+      state,
+      note: note.trim(),
+      reviewerEmail: auth.currentUser?.email?.toLowerCase() ?? null,
+      reviewedAt: now,
+    },
+    updatedAt: now,
+  });
+}
+
 export async function openFinalCut(storagePath: string): Promise<void> {
   const url = await getDownloadURL(ref(storage, storagePath));
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function createInspiration(editor: Person, url: string, note: string): Promise<void> {
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const record: InspirationRecord = {
+    id,
+    editorId: editor.id,
+    editorEmail: editor.email.trim().toLowerCase(),
+    editorName: editor.name,
+    url: url.trim(),
+    note: note.trim(),
+    status: "assigned",
+    videoId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await setDoc(doc(INSPIRATIONS, id), record);
+}
+
+export async function updateInspiration(id: string, patch: InspirationPatch): Promise<void> {
+  await updateDoc(doc(INSPIRATIONS, id), { ...patch, updatedAt: new Date().toISOString() });
+}
+
+export async function deleteInspiration(id: string): Promise<void> {
+  await deleteDoc(doc(INSPIRATIONS, id));
 }
 
 export function emptyYouTube(channelId: string): YouTubeMeta {
@@ -122,11 +179,15 @@ export function emptyYouTube(channelId: string): YouTubeMeta {
   };
 }
 
+export function emptyReview(): ReviewMeta {
+  return { state: "pending", note: "", reviewerEmail: null, reviewedAt: null };
+}
+
 export function buildVideoRecord(input: {
   id: string;
   title: string;
   editor: Person;
-  partner: Person | null;
+  inspiration: InspirationRecord | null;
   file: File;
   storagePath: string;
   channelId: string;
@@ -137,15 +198,15 @@ export function buildVideoRecord(input: {
     editorId: input.editor.id,
     editorEmail: input.editor.email.trim().toLowerCase(),
     editorName: input.editor.name,
-    partnerId: input.partner?.id ?? null,
-    partnerEmail: input.partner?.email.trim().toLowerCase() || null,
-    partnerName: input.partner?.name ?? null,
+    inspirationId: input.inspiration?.id ?? null,
+    inspirationUrl: input.inspiration?.url ?? null,
     title: input.title.trim(),
     uploadDate: null,
     submittedAt: now,
     views: 0,
     revenueCents: 0,
     status: "submitted",
+    review: emptyReview(),
     fileName: input.file.name,
     storagePath: input.storagePath,
     contentType: input.file.type || "video/mp4",
@@ -163,7 +224,10 @@ function safeFileName(name: string): string {
 
 function normalizeConfig(data: DocumentData): DashboardConfig {
   const editors = Array.isArray(data.editors) ? data.editors.map(normalizePerson) : DEFAULT_CONFIG.editors;
-  const partners = Array.isArray(data.partners) ? data.partners.map(normalizePerson) : DEFAULT_CONFIG.partners;
+  const managementSource = Array.isArray(data.managementPartners) ? data.managementPartners : data.partners;
+  const managementPartners = Array.isArray(managementSource)
+    ? managementSource.map(normalizePerson)
+    : DEFAULT_CONFIG.managementPartners;
   return withDerivedEmails({
     channel: {
       name: stringOr(data.channel?.name, DEFAULT_CONFIG.channel.name),
@@ -174,10 +238,10 @@ function normalizeConfig(data: DocumentData): DashboardConfig {
       shortsPerEditorPerDay: numberOr(data.cadence?.shortsPerEditorPerDay, 1),
     },
     editors,
-    partners,
+    managementPartners,
     ownerEmail: stringOr(data.ownerEmail, DEFAULT_CONFIG.ownerEmail),
     editorEmails: [],
-    partnerEmails: [],
+    managementPartnerEmails: [],
   });
 }
 
@@ -191,47 +255,76 @@ function normalizePerson(value: DocumentData): Person {
 }
 
 function normalizeVideo(id: string, data: DocumentData): VideoRecord {
-  const status = isStatus(data.status) ? data.status : "submitted";
   return {
     id,
     editorId: stringOr(data.editorId, ""),
     editorEmail: stringOr(data.editorEmail, ""),
     editorName: stringOr(data.editorName, "Editor"),
-    partnerId: data.partnerId ? String(data.partnerId) : null,
-    partnerEmail: data.partnerEmail ? String(data.partnerEmail) : null,
-    partnerName: data.partnerName ? String(data.partnerName) : null,
+    inspirationId: data.inspirationId ? String(data.inspirationId) : null,
+    inspirationUrl: data.inspirationUrl ? String(data.inspirationUrl) : null,
     title: stringOr(data.title, "Untitled short"),
     uploadDate: data.uploadDate ? String(data.uploadDate) : null,
     submittedAt: stringOr(data.submittedAt, data.createdAt || new Date().toISOString()),
     views: numberOr(data.views, 0),
     revenueCents: numberOr(data.revenueCents, 0),
-    status,
+    status: isVideoStatus(data.status) ? data.status : "submitted",
+    review: normalizeReview(data.review),
     fileName: stringOr(data.fileName, ""),
     storagePath: stringOr(data.storagePath, ""),
     contentType: stringOr(data.contentType, "video/mp4"),
     sizeBytes: numberOr(data.sizeBytes, 0),
-    youtube: normalizeYouTube(data.youtube, stringOr(data.youtube?.channelId, DEFAULT_CONFIG.channel.channelId)),
+    youtube: normalizeYouTube(data.youtube, DEFAULT_CONFIG.channel.channelId),
     createdAt: stringOr(data.createdAt, data.submittedAt || new Date().toISOString()),
     updatedAt: stringOr(data.updatedAt, data.createdAt || new Date().toISOString()),
   };
 }
 
+function normalizeInspiration(id: string, data: DocumentData): InspirationRecord {
+  return {
+    id,
+    editorId: stringOr(data.editorId, ""),
+    editorEmail: stringOr(data.editorEmail, ""),
+    editorName: stringOr(data.editorName, "Editor"),
+    url: stringOr(data.url, ""),
+    note: typeof data.note === "string" ? data.note : "",
+    status: isInspirationStatus(data.status) ? data.status : "assigned",
+    videoId: data.videoId ? String(data.videoId) : null,
+    createdAt: stringOr(data.createdAt, new Date().toISOString()),
+    updatedAt: stringOr(data.updatedAt, data.createdAt || new Date().toISOString()),
+  };
+}
+
+function normalizeReview(value: DocumentData | undefined): ReviewMeta {
+  return {
+    state: isReviewState(value?.state) ? value?.state : "pending",
+    note: typeof value?.note === "string" ? value.note : "",
+    reviewerEmail: value?.reviewerEmail ? String(value.reviewerEmail) : null,
+    reviewedAt: value?.reviewedAt ? String(value.reviewedAt) : null,
+  };
+}
+
 function normalizeYouTube(value: DocumentData | undefined, channelId: string): YouTubeMeta {
-  const uploadState = isUploadState(value?.uploadState) ? value?.uploadState : "not_started";
-  const privacy = isPrivacy(value?.privacyStatus) ? value?.privacyStatus : null;
   return {
     videoId: value?.videoId ? String(value.videoId) : null,
     channelId: stringOr(value?.channelId, channelId),
-    privacyStatus: privacy,
+    privacyStatus: isPrivacy(value?.privacyStatus) ? value?.privacyStatus : null,
     publishAt: value?.publishAt ? String(value.publishAt) : null,
-    uploadState,
+    uploadState: isUploadState(value?.uploadState) ? value?.uploadState : "not_started",
     uploadError: value?.uploadError ? String(value.uploadError) : null,
     queuedAt: value?.queuedAt ? String(value.queuedAt) : null,
   };
 }
 
-function isStatus(value: unknown): value is VideoStatus {
+function isVideoStatus(value: unknown): value is VideoStatus {
   return value === "submitted" || value === "ready" || value === "queued" || value === "uploaded" || value === "live";
+}
+
+function isReviewState(value: unknown): value is ReviewState {
+  return value === "pending" || value === "approved" || value === "changes_requested";
+}
+
+function isInspirationStatus(value: unknown): value is InspirationStatus {
+  return value === "assigned" || value === "in_progress" || value === "submitted" || value === "skipped";
 }
 
 function isUploadState(value: unknown): value is YouTubeUploadState {
@@ -249,8 +342,4 @@ function stringOr(value: unknown, fallback: string): string {
 function numberOr(value: unknown, fallback: number): number {
   const amount = typeof value === "number" ? value : Number(value);
   return Number.isFinite(amount) ? amount : fallback;
-}
-
-export function currentUser(): User | null {
-  return auth.currentUser;
 }
