@@ -8,7 +8,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyD-OVk3DWVJXZYHK6kDvT9vjnjJ1JkXsaU",
   authDomain: "personalwebsite-85df2.firebaseapp.com",
   projectId: "personalwebsite-85df2",
-  storageBucket: "personalwebsite-85df2.appspot.com",
+  storageBucket: "personalwebsite-85df2.firebasestorage.app",
   messagingSenderId: "195786252954",
   appId: "1:195786252954:web:6d2b89489907e94dd87523",
 };

@@ -1,0 +1,91 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && email() == 'harshal.arakala@gmail.com';
+    }
+
+    // ---------- harshalarakala.com ----------
+    match /experiences/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /projects/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /interviews/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /interviewAccessRequests/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.email.lower() == email()
+        && request.resource.data.status == 'pending';
+      allow update, delete: if isOwner();
+    }
+    match /interviewAccessGrants/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // ---------- YTAgent ----------
+    function ytDash() {
+      return get(/databases/$(database)/documents/ytagent_config/dashboard).data;
+    }
+    function ytIsEditor() {
+      return signedIn() && email() in ytDash().editorEmails;
+    }
+    function ytIsPartner() {
+      return signedIn() && email() in ytDash().managementPartnerEmails;
+    }
+    function ytCanOversee() {
+      return isOwner() || ytIsPartner();
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /ytagent_config/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /ytagent_videos/{videoId} {
+      allow read: if ytCanOversee()
+        || (ytIsEditor() && resource.data.editorEmail == email());
+      allow create: if isOwner()
+        || (ytIsEditor()
+            && request.resource.data.editorEmail == email()
+            && request.resource.data.status == 'submitted'
+            && request.resource.data.review.state == 'pending');
+      allow update: if isOwner()
+        || (ytIsPartner() && onlyChanges(['review', 'updatedAt']));
+      allow delete: if isOwner();
+    }
+    match /ytagent_inspirations/{inspirationId} {
+      allow read: if ytCanOversee()
+        || (ytIsEditor() && resource.data.editorEmail == email());
+      allow create, delete: if isOwner();
+      allow update: if isOwner()
+        || (ytIsEditor()
+            && resource.data.editorEmail == email()
+            && onlyChanges(['status', 'videoId', 'updatedAt'])
+            && request.resource.data.status in ['in_progress', 'submitted']);
+    }
+    match /ytagent_youtube/{docId} {
+      allow read: if ytCanOversee();
+      allow write: if false;
+    }
+    match /ytagent_private/{docId} {
+      allow read, write: if false;
+    }
+  }
+}

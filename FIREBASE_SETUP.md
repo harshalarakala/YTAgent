@@ -19,9 +19,18 @@ In Firebase Authentication → Settings → Authorized domains, add:
 
 `localhost` is already allowed.
 
-## Firestore rules to merge
+## Deploying rules
 
-Publish these on the named database `main`, not `(default)`.
+The full rules live in this repo and cover harshalarakala.com's collections too:
+
+- `firestore.main.rules`: the named database `main` (personal site plus YTAgent)
+- `storage.rules`: the bucket `personalwebsite-85df2.firebasestorage.app`
+
+Deploy them with `firebase deploy --only firestore,storage` (Node 22). This replaces the published rules for `main` and Storage only; `(default)`, `personal-db`, and `processed` are untouched. Edit these files rather than the console, or the next deploy overwrites console edits.
+
+## Firestore rules reference
+
+The YTAgent part of `firestore.main.rules`, for reference:
 
 ```
 function signedIn() {

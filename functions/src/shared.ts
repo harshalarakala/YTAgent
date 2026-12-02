@@ -23,7 +23,7 @@ export const SCOPES = [
 ];
 
 export const db = getFirestore(DATABASE);
-export const STORAGE_BUCKET = "personalwebsite-85df2.appspot.com";
+export const STORAGE_BUCKET = "personalwebsite-85df2.firebasestorage.app";
 export const bucket = () => getStorage().bucket(STORAGE_BUCKET);
 
 export const CONFIG_DOC = db.doc("ytagent_config/dashboard");
