@@ -5,6 +5,10 @@ import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews, plural } from "../lib/format";
 import { editorRoster, formatPace, isOpenLink, isUnclaimed, isUntracked, isWaitingToPost, needsChanges, paceForEditor, sumTotals, totalsForEditor } from "../lib/stats";
 import { InspirationRecord, Person, VideoRecord } from "../types";
+import Pay from "./Pay";
+import Queue from "./Queue";
+import SubmitCut from "./SubmitCut";
+import VideoLog from "./VideoLog";
 import { PageIntro, StatCard } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
 
@@ -30,7 +34,11 @@ const Overview: React.FC = () => {
       <PageIntro
         eyebrow="YTAgent"
         title={config.channel.name}
-        body={oversee ? "Money and views across every editor, plus what is waiting in each queue." : "Your shorts, and what is waiting in your queue."}
+        body={
+          oversee
+            ? "The queue, every short, and pay. Money has the monthly totals."
+            : "Your queue, your shorts, and your pay. Money has the monthly totals."
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -81,6 +89,11 @@ const Overview: React.FC = () => {
           ) : null}
         </>
       ) : null}
+
+      {role === "editor" ? <SubmitCut /> : null}
+      <Queue />
+      <VideoLog />
+      <Pay />
     </div>
   );
 };

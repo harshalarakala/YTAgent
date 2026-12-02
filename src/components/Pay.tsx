@@ -24,7 +24,7 @@ import { sampleRateCents } from "../lib/sampleData";
 import { editorRoster } from "../lib/stats";
 import { deleteAdjustment, deletePayment, lockEditorPay, recordAdjustment, recordPayment, setShortPay } from "../services/dashboardService";
 import { AdjustmentRecord, PaymentRecord, PayMethod, Person, VideoRecord } from "../types";
-import { EmptyState, Field, GlassButton, PageIntro, StatCard } from "./ui";
+import { EmptyState, Field, GlassButton, StatCard, WorkSection } from "./ui";
 
 const Pay: React.FC = () => {
   const { config, videos, payments, adjustments, role, currentEditor, sampleData } = useDashboard();
@@ -54,20 +54,19 @@ const Pay: React.FC = () => {
   };
 
   return (
-    <div>
-      <PageIntro
-        title="Pay"
-        body={
-          oversee
-            ? "A rate per posted short, what each editor has earned, and what has been paid. Owed is earned minus paid."
-            : "What your posted shorts have earned, what has been paid, and what is still owed."
-        }
-      />
-      <div className="mb-6 flex justify-end">
+    <WorkSection
+      title="Pay"
+      body={
+        oversee
+          ? "A rate per posted short, what each editor has earned, and what has been paid. Owed is earned minus paid."
+          : "What your posted shorts have earned, what has been paid, and what is still owed."
+      }
+      action={
         <GlassButton onClick={download} disabled={!lines.length}>
           Download CSV
         </GlassButton>
-      </div>
+      }
+    >
       {active.length === 0 && former.length === 0 ? (
         <EmptyState>{oversee ? "Add an editor in Settings to track pay." : "Your editor profile isn't available yet."}</EmptyState>
       ) : (
@@ -87,7 +86,7 @@ const Pay: React.FC = () => {
           </div>
         </details>
       ) : null}
-    </div>
+    </WorkSection>
   );
 };
 

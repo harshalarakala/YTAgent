@@ -156,6 +156,22 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
+/** A block on Overview. One page, so these are sections rather than extra tabs. */
+export function WorkSection({ title, body, action, children }: { title: string; body: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="mt-14 border-t border-gray-200 pt-10">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight text-gray-900">{title}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-gray-600">{body}</p>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function PageIntro({ eyebrow, title, body }: { eyebrow?: string; title: string; body: string }) {
   return (
     <header className="mb-8">

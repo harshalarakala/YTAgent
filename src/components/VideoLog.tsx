@@ -18,7 +18,7 @@ import { assignmentLabel, compareNewest, editorLabel, editorRoster, isUnclaimed,
 import { assignVideoEditor, deleteVideo, updateVideoFields } from "../services/dashboardService";
 import { linkedElsewhere, parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { Person, VideoRecord, VideoStatus } from "../types";
-import { EmptyState, Field, GlassButton, PageIntro, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs } from "./ui";
+import { EmptyState, Field, GlassButton, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs, WorkSection } from "./ui";
 
 const STATUSES = Object.keys(STATUS_LABELS) as VideoStatus[];
 
@@ -50,15 +50,14 @@ const VideoLog: React.FC = () => {
   const editors = useMemo(() => editorRoster(config.editors, claimed), [claimed, config.editors]);
 
   return (
-    <div>
-      <PageIntro
-        title="Videos"
-        body={
-          role === "editor"
-            ? "Click a short to open it on YouTube. Claim any unclaimed one you made."
-            : "Click a short to open it on YouTube. Assign who made it, or mark older ones as untracked."
-        }
-      />
+    <WorkSection
+      title="Videos"
+      body={
+        role === "editor"
+          ? "Click a short to open it on YouTube. Claim any unclaimed one you made."
+          : "Click a short to open it on YouTube. Assign who made it, or mark older ones as untracked."
+      }
+    >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <input
           value={query}
@@ -106,7 +105,7 @@ const VideoLog: React.FC = () => {
       ) : (
         <ShortGrid videos={ordered} running={running} selectedId={selectedId} onSelect={setSelectedId} canEdit={role === "owner"} />
       )}
-    </div>
+    </WorkSection>
   );
 };
 

@@ -18,7 +18,7 @@ import {
 } from "../services/dashboardService";
 import { DEFAULT_DESCRIPTION, linkPostedVideo, queueYouTubeUpload } from "../services/youtubeUpload";
 import { InspirationRecord, Person, ReviewState, Role, VideoRecord, YouTubePrivacy } from "../types";
-import { EmptyState, Field, GlassButton, InspirationBadge, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
+import { EmptyState, Field, GlassButton, InspirationBadge, ReviewBadge, StatusBadge, Tabs, WorkSection } from "./ui";
 
 const Queue: React.FC = () => {
   const { config, videos, inspirations, role, currentEditor } = useDashboard();
@@ -44,8 +44,7 @@ const Queue: React.FC = () => {
         : "Links to copy, and your final cuts waiting to be posted.";
 
   return (
-    <div>
-      <PageIntro title={role === "editor" ? "Your queue" : "Editor queues"} body={body} />
+    <WorkSection title={role === "editor" ? "Your queue" : "Queues"} body={body}>
       {editors.length === 0 ? (
         <p className="text-gray-600">
           {role === "editor" ? "Your email is not attached to an active editor yet." : "Add an active editor in Settings to start a queue."}
@@ -66,7 +65,7 @@ const Queue: React.FC = () => {
           {editor && <EditorQueue editor={editor} role={role} />}
         </>
       )}
-    </div>
+    </WorkSection>
   );
 };
 

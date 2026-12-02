@@ -7,7 +7,7 @@ import { formatBytes } from "../lib/format";
 import { isOpenLink } from "../lib/stats";
 import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
 import { buildVideoRecord, createVideo, updateInspiration, uploadFinalCut } from "../services/dashboardService";
-import { Field, GlassButton, PageIntro } from "./ui";
+import { Field, GlassButton, WorkSection } from "./ui";
 
 const TITLE_MAX = 100;
 
@@ -82,11 +82,10 @@ const SubmitCut: React.FC = () => {
   };
 
   return (
-    <div>
-      <PageIntro
-        title="Submit a final cut"
-        body={`Drop the finished short for ${config.channel.name}. It goes into ${lockedEditor ? "your" : "that editor's"} queue for review and posting.`}
-      />
+    <WorkSection
+      title="Submit a final cut"
+      body={`Drop the finished short for ${config.channel.name}. It goes into ${lockedEditor ? "your" : "that editor's"} queue for review and posting.`}
+    >
       <form onSubmit={submit} className="liquid-glass-card max-w-2xl space-y-4 p-5 sm:p-6">
         {!lockedEditor && (
           <Field label="Editor">
@@ -146,7 +145,7 @@ const SubmitCut: React.FC = () => {
           {progress !== null ? `Uploading ${progress}%` : "Submit final cut"}
         </GlassButton>
       </form>
-    </div>
+    </WorkSection>
   );
 };
 

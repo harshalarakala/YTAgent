@@ -4,14 +4,10 @@ import "react-toastify/dist/ReactToastify.css";
 import LoadingScreen from "./components/LoadingScreen";
 import Money from "./components/Money";
 import NavBar from "./components/NavBar";
-import Pay from "./components/Pay";
 import Overview from "./components/Overview";
-import Queue from "./components/Queue";
 import Settings from "./components/Settings";
 import SignInGate from "./components/SignInGate";
-import SubmitCut from "./components/SubmitCut";
 import TestingBar from "./components/TestingBar";
-import VideoLog from "./components/VideoLog";
 import { useYouTubeConnectResult } from "./components/YouTubeConnection";
 import { AppContext, SectionProvider } from "./context/AppContext";
 import { DashboardProvider, useDashboard } from "./context/DashboardContext";
@@ -105,22 +101,9 @@ const SectionBody: React.FC = () => {
 };
 
 function renderSection(section: string, role: Role) {
-  switch (section) {
-    case "videos":
-      return <VideoLog />;
-    case "money":
-      return <Money />;
-    case "pay":
-      return <Pay />;
-    case "queue":
-      return <Queue />;
-    case "submit":
-      return role === "editor" ? <SubmitCut /> : <Overview />;
-    case "settings":
-      return role === "owner" ? <Settings /> : <Overview />;
-    default:
-      return <Overview />;
-  }
+  if (section === "money") return <Money />;
+  if (section === "settings" && role === "owner") return <Settings />;
+  return <Overview />;
 }
 
 function SetupHelp({ message, channelName }: { message: string | null; channelName: string }) {
