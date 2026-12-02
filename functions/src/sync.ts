@@ -10,6 +10,7 @@ const RECENT_UPLOADS_TO_SCAN = 500;
 const MAX_SHORT_SECONDS = 180;
 const STALE_UPLOAD_MS = 20 * 60 * 1000;
 const REVENUE_LAG_MS = 3 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface SyncSummary {
   linked: number;
@@ -36,6 +37,42 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 function isoDate(value: Date): string {
   return value.toISOString().slice(0, 10);
+}
+
+function instant(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const time = Date.parse(String(value));
+  return Number.isFinite(time) ? time : null;
+}
+
+function daysApart(left: unknown, right: unknown): number | null {
+  const a = instant(left);
+  const b = instant(right);
+  if (a === null || b === null) return null;
+  return Math.abs(a - b) / DAY_MS;
+}
+
+/**
+ * YouTube's publish time fills a blank upload day and replaces an auto-match.
+ * A manual link keeps a day the owner chose when that day is more than two days
+ * from both the record and the upload; otherwise a save-day stamp is corrected.
+ */
+function uploadDateFromYouTube(doc: DocumentSnapshot, publishedAt: string | null, linkedBy: unknown): string | undefined {
+  if (!publishedAt || instant(publishedAt) === null) return undefined;
+  const current = doc.get("uploadDate");
+  if (current == null || current === "") return publishedAt;
+  if (instant(current) === instant(publishedAt)) return undefined;
+  if (linkedBy === "auto_match") return publishedAt;
+  if (linkedBy !== "manual") return undefined;
+
+  const fromCreated = daysApart(current, doc.get("createdAt"));
+  const fromUpdated = daysApart(current, doc.get("updatedAt"));
+  const stampedAtSave = (fromCreated !== null && fromCreated <= 1) || (fromUpdated !== null && fromUpdated <= 1);
+  if (!stampedAtSave) return undefined;
+
+  const fromPublished = daysApart(current, publishedAt);
+  if (fromCreated !== null && fromCreated > 2 && fromPublished !== null && fromPublished > 2) return undefined;
+  return publishedAt;
 }
 
 async function recentUploads(clients: ConnectedClients) {
@@ -78,7 +115,9 @@ async function linkManualPosts(
 ): Promise<Map<string, string>> {
   const linked = new Map<string, string>();
   const takenIds = new Set(docs.map((doc) => doc.get("youtube.videoId")).filter(Boolean));
-  const unlinked = docs.filter((doc) => !doc.get("youtube.videoId") && !uploadInFlight(doc) && doc.get("storagePath"));
+  const unlinked = docs.filter(
+    (doc) => !doc.get("youtube.videoId") && !uploadInFlight(doc) && doc.get("storagePath") && doc.get("review.state") === "approved"
+  );
   if (!unlinked.length) return linked;
 
   const available = uploads.filter((item) => !takenIds.has(item.videoId));
@@ -103,7 +142,7 @@ async function linkManualPosts(
     linked.set(record.id, match.videoId);
     writer.update(record.ref, {
       status: "uploaded",
-      uploadDate: record.get("uploadDate") ?? match.publishedAt ?? now,
+      uploadDate: uploadDateFromYouTube(record, match.publishedAt, "auto_match") ?? record.get("uploadDate") ?? match.publishedAt ?? now,
       "youtube.videoId": match.videoId,
       "youtube.url": shortsUrl(match.videoId),
       "youtube.channelId": clients.channelId,
@@ -385,6 +424,8 @@ export async function syncYouTube(): Promise<SyncSummary> {
         const publishedAt = item.snippet?.publishedAt ?? null;
         publishedAtById.set(videoId, publishedAt);
         if (publishedAt && Date.parse(publishedAt) < earliest.getTime()) earliest = new Date(publishedAt);
+        const linkedBy = linked.has(doc.id) ? "auto_match" : doc.get("youtube.linkedBy");
+        const uploadDate = uploadDateFromYouTube(doc, publishedAt, linkedBy);
         writer.update(doc.ref, {
           views: Number(item.statistics?.viewCount ?? 0),
           status: privacy === "public" ? "live" : "uploaded",
@@ -397,7 +438,7 @@ export async function syncYouTube(): Promise<SyncSummary> {
           "youtube.uploadState": "uploaded",
           "youtube.uploadError": null,
           "youtube.syncedAt": now,
-          ...(doc.get("uploadDate") ? {} : { uploadDate: publishedAt }),
+          ...(uploadDate ? { uploadDate } : {}),
         });
         summary.updated += 1;
       }
