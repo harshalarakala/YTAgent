@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
-import { activePeople, canOversee } from "../config/defaults";
+import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import { dateInputToIso, formatBytes, formatDate, formatDateTime, plural, todayInputValue } from "../lib/format";
-import { compareNewest, isAwaitingUpload, isOpenLink } from "../lib/stats";
+import { compareNewest, editorLabel, editorRoster, isAwaitingUpload, isOpenLink } from "../lib/stats";
 import {
   createInspiration,
   deleteInspiration,
@@ -22,8 +22,8 @@ const Queue: React.FC = () => {
   const { config, videos, inspirations, role, currentEditor } = useDashboard();
   const editors = useMemo(() => {
     if (role === "editor") return currentEditor ? [currentEditor] : [];
-    return activePeople(config.editors);
-  }, [config.editors, currentEditor, role]);
+    return editorRoster(config.editors, [...inspirations.filter(isOpenLink), ...videos.filter(isAwaitingUpload)]);
+  }, [config.editors, currentEditor, inspirations, role, videos]);
   const [editorId, setEditorId] = useState(editors[0]?.id ?? "");
 
   useEffect(() => {
@@ -56,7 +56,7 @@ const Queue: React.FC = () => {
               onChange={setEditorId}
               items={editors.map((person) => ({
                 id: person.id,
-                label: person.name,
+                label: editorLabel(person, config.editors),
                 count: openLinks(person.id) + waitingCuts(person.id),
               }))}
             />
@@ -93,9 +93,11 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
           </button>
         </div>
         <p className="mb-4 text-sm text-gray-600">
-          {editor.name} makes {plural(config.cadence.shortsPerEditorPerDay, "short")} a day. Oldest link first.
+          {editor.active
+            ? `${editor.name} makes ${plural(config.cadence.shortsPerEditorPerDay, "short")} a day. Oldest link first.`
+            : `${editor.name} no longer has access. Post or skip what's left here.`}
         </p>
-        {role === "owner" && <AddInspiration editor={editor} />}
+        {role === "owner" && editor.active && <AddInspiration editor={editor} />}
         <div className="space-y-3">
           {links.length === 0 ? (
             <EmptyState>No open links for {editor.name}.</EmptyState>

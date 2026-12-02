@@ -1,4 +1,31 @@
-import { InspirationRecord, VideoRecord } from "../types";
+import { activePeople } from "../config/defaults";
+import { InspirationRecord, Person, VideoRecord } from "../types";
+
+type EditorOwned = Pick<VideoRecord, "editorId" | "editorName" | "editorEmail">;
+
+/** Active editors, then any inactive or removed editor who still owns one of `records`. */
+export function editorRoster(configured: Person[], records: EditorOwned[]): Person[] {
+  const roster = activePeople(configured);
+  const seen = new Set(roster.map((person) => person.id));
+  for (const record of records) {
+    if (!record.editorId || seen.has(record.editorId)) continue;
+    seen.add(record.editorId);
+    roster.push(
+      configured.find((person) => person.id === record.editorId) ?? {
+        id: record.editorId,
+        name: record.editorName,
+        email: record.editorEmail,
+        active: false,
+      }
+    );
+  }
+  return roster;
+}
+
+export function editorLabel(editor: Person, configured: Person[]): string {
+  if (editor.active) return editor.name;
+  return configured.some((person) => person.id === editor.id) ? `${editor.name} (inactive)` : `${editor.name} (removed)`;
+}
 
 export interface Totals {
   views: number;

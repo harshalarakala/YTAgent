@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews, plural } from "../lib/format";
-import { isAwaitingUpload, isOpenLink, sumTotals, totalsForEditor } from "../lib/stats";
+import { editorRoster, isAwaitingUpload, isOpenLink, sumTotals, totalsForEditor } from "../lib/stats";
 import { InspirationRecord, Person, VideoRecord } from "../types";
 import { PageIntro, StatCard } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
@@ -12,6 +12,10 @@ const Overview: React.FC = () => {
   const { config, videos, inspirations, role, currentEditor } = useDashboard();
   const oversee = canOversee(role);
   const editors = oversee ? activePeople(config.editors) : currentEditor ? [currentEditor] : [];
+  const formerEditors = useMemo(
+    () => (oversee ? editorRoster(config.editors, [...videos, ...inspirations]).filter((editor) => !editor.active) : []),
+    [config.editors, inspirations, oversee, videos]
+  );
   const totals = useMemo(() => sumTotals(videos), [videos]);
   const waiting = videos.filter(isAwaitingUpload);
   const needsReview = waiting.filter((video) => video.review.state === "pending").length;
@@ -47,6 +51,14 @@ const Overview: React.FC = () => {
             <YouTubeConnection compact />
           </div>
           <EditorCards editors={editors} videos={videos} waiting={waiting} openLinks={openLinks} />
+          {formerEditors.length ? (
+            <details className="mt-8">
+              <summary className="cursor-pointer text-sm font-semibold text-gray-700">
+                Former editors ({formerEditors.length})
+              </summary>
+              <EditorCards editors={formerEditors} videos={videos} waiting={waiting} openLinks={openLinks} label="Former editor" className="mt-4" />
+            </details>
+          ) : null}
         </>
       ) : null}
     </div>
@@ -58,14 +70,18 @@ function EditorCards({
   videos,
   waiting,
   openLinks,
+  label = "Editor",
+  className = "mt-8",
 }: {
   editors: Person[];
   videos: VideoRecord[];
   waiting: VideoRecord[];
   openLinks: InspirationRecord[];
+  label?: string;
+  className?: string;
 }) {
   return (
-    <div className="mt-8 grid gap-4 md:grid-cols-2">
+    <div className={`grid gap-4 md:grid-cols-2 ${className}`}>
       {editors.map((editor, index) => {
         const editorTotals = totalsForEditor(videos, editor.id);
         const editorLinks = openLinks.filter((item) => item.editorId === editor.id).length;
@@ -78,7 +94,7 @@ function EditorCards({
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}
           >
-            <p className="text-sm font-medium text-gray-500">Editor</p>
+            <p className="text-sm font-medium text-gray-500">{label}</p>
             <h2 className="mt-1 text-2xl font-extrabold text-gray-900">{editor.name}</h2>
             <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
               <div>

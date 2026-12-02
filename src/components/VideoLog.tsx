@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { toast } from "react-toastify";
-import { activePeople, canOversee } from "../config/defaults";
+import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import {
@@ -14,7 +14,7 @@ import {
   parseCountInput,
   parseMoneyInput,
 } from "../lib/format";
-import { compareNewest, runningViewsByVideo } from "../lib/stats";
+import { compareNewest, editorLabel, editorRoster, runningViewsByVideo } from "../lib/stats";
 import { deleteVideo, updateVideoFields } from "../services/dashboardService";
 import { parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { VideoRecord, VideoStatus } from "../types";
@@ -30,7 +30,7 @@ const VideoLog: React.FC = () => {
     () => videos.filter((video) => editorId === "all" || video.editorId === editorId).sort(compareNewest),
     [editorId, videos]
   );
-  const editors = activePeople(config.editors);
+  const editors = useMemo(() => editorRoster(config.editors, videos), [config.editors, videos]);
 
   return (
     <div>
@@ -46,7 +46,7 @@ const VideoLog: React.FC = () => {
             { id: "all", label: "All editors", count: videos.length },
             ...editors.map((editor) => ({
               id: editor.id,
-              label: editor.name,
+              label: editorLabel(editor, config.editors),
               count: videos.filter((video) => video.editorId === editor.id).length,
             })),
           ]}
