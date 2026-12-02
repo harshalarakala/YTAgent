@@ -57,13 +57,13 @@ export function EditorComparison({
   const total = rows.reduce((sum, row) => sum + row.lifetime, 0);
 
   return (
-    <section className="liquid-glass-card mt-6 p-5">
+    <section className="liquid-glass-card mt-6 min-w-0 p-5">
       <h2 className="text-lg font-bold text-gray-900">Editors</h2>
       <p className="mt-1 text-sm text-gray-600">
         Ranked by total earned, the same lifetime amount as the main page. Share is their part of that combined total. This month and last full month match the month bars.
       </p>
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[58rem] text-left text-sm">
+      <div className="mt-3 max-w-full overflow-x-auto">
+        <table className="w-full min-w-[44rem] text-left text-sm">
           <thead className="text-xs uppercase tracking-wide text-gray-500">
             <tr>
               <th className="py-2 pr-3 font-semibold">Editor</th>

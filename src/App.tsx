@@ -40,8 +40,8 @@ const Shell: React.FC = () => {
       <header className="App-header">
         <NavBar />
       </header>
-      <main className="flex-grow px-4 pb-16 pt-24 sm:px-6">
-        <div className="mx-auto w-full max-w-screen-xl">
+      <main className="min-w-0 flex-grow px-4 pb-16 pt-24 sm:px-6">
+        <div className="mx-auto w-full min-w-0 max-w-screen-xl">
           {dashboard.loading ? (
             <LoadingScreen channelName={dashboard.config.channel.name} steps={dashboard.loadingSteps} />
           ) : (

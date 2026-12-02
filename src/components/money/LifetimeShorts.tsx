@@ -6,6 +6,14 @@ import { VideoRecord } from "../../types";
 type SortKey = "title" | "earned" | "views" | "perThousand" | "posted";
 type SortDir = "asc" | "desc";
 
+const HEADER_LABEL: Record<SortKey, string> = {
+  title: "Title",
+  earned: "Earned",
+  views: "Views",
+  perThousand: "Per 1,000",
+  posted: "Posted",
+};
+
 const SORT_COPY: Record<SortKey, { name: string; asc: string; desc: string }> = {
   title: { name: "title", asc: "A to Z", desc: "Z to A" },
   earned: { name: "earned", asc: "lowest first", desc: "highest first" },
@@ -131,7 +139,7 @@ export function LifetimeShorts({ videos, scope }: { videos: VideoRecord[]; scope
 
   if (!videos.length) return null;
   return (
-    <section className="liquid-glass-card mt-6 p-5">
+    <section className="liquid-glass-card mt-6 min-w-0 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-gray-900">Every short</h2>
         <input
@@ -146,8 +154,8 @@ export function LifetimeShorts({ videos, scope }: { videos: VideoRecord[]; scope
         On screen: <span className="font-semibold text-gray-900">{formatMoney(visibleCents)}</span> from {plural(rows.length, "short")}
       </p>
       {rows.length ? (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[72rem] text-left text-sm">
+        <div className="mt-3 max-w-full overflow-x-auto">
+          <table className="w-full min-w-[52rem] text-left text-sm">
             <thead className="text-xs text-gray-500">
               <tr>
                 <SortHeader labelKey="title" sort={sort} onSort={chooseSort} />
@@ -221,11 +229,13 @@ function SortHeader({
       <button
         type="button"
         onClick={() => onSort(labelKey)}
-        className={`whitespace-nowrap rounded-sm text-left hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900 ${
+        aria-label={sortButtonLabel(labelKey, sort.key, sort.dir)}
+        className={`whitespace-nowrap rounded-sm text-left uppercase tracking-wide hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900 ${
           active ? "text-gray-900" : "text-gray-500"
         }`}
       >
-        {sortButtonLabel(labelKey, sort.key, sort.dir)}
+        {HEADER_LABEL[labelKey]}
+        {active ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}
       </button>
     </th>
   );

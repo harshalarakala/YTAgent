@@ -307,7 +307,7 @@ async function reportRows(clients: ConnectedClients, params: Record<string, unkn
   return rows;
 }
 
-/** YouTube's month dimension only accepts a range that starts on the 1st and ends on the last day of a month. */
+/** YouTube's month dimension only accepts dates that are the 1st. The end month is included. */
 function monthQueryBounds(earliest: Date): { completedStart: string; completedEnd: string; currentStart: string; currentEnd: string; current: string } {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(earliest);
   const nowParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -318,10 +318,9 @@ function monthQueryBounds(earliest: Date): { completedStart: string; completedEn
   const nowYear = num(nowParts, "year");
   const nowMonth = num(nowParts, "month");
   const previous = nowMonth === 1 ? { year: nowYear - 1, month: 12 } : { year: nowYear, month: nowMonth - 1 };
-  const lastOf = (valueYear: number, valueMonth: number) => new Date(Date.UTC(valueYear, valueMonth, 0)).getUTCDate();
   return {
     completedStart: stamp(year, month, 1),
-    completedEnd: stamp(previous.year, previous.month, lastOf(previous.year, previous.month)),
+    completedEnd: stamp(previous.year, previous.month, 1),
     currentStart: stamp(nowYear, nowMonth, 1),
     currentEnd: stamp(nowYear, nowMonth, num(nowParts, "day")),
     current: pacificMonth(),

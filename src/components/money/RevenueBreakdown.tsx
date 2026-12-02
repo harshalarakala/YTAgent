@@ -228,7 +228,8 @@ export function RevenueBreakdown({ videos, scope, monthlyCents }: { videos: Vide
     <section className="liquid-glass-card mt-6 p-5">
       <h2 className="text-lg font-bold text-gray-900">Where the total comes from</h2>
       <p className="mt-2 text-sm text-gray-600">
-        Total earned is {formatMoney(breakdown.lifetime)} across {plural(breakdown.totalShorts, "short")} and {plural(breakdown.totalViews, "view")}. It adds up every short in this view, and it matches Money earned on the main page.
+        Total earned is {formatMoney(breakdown.lifetime)} across {plural(breakdown.totalShorts, "short")} and {plural(breakdown.totalViews, "view")}.
+        {scope === "all" ? " That is the same number as Money earned on the main page." : " This is only the shorts in this view."}
       </p>
 
       <h3 className="mt-5 text-sm font-semibold text-gray-900">YouTube and hand-entered</h3>

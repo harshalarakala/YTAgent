@@ -83,8 +83,7 @@ const Money: React.FC = () => {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-600">
-          {finance?.updatedAt ? `YouTube figures as of ${formatDateTime(finance.updatedAt)}.` : "No monthly figures yet. They arrive on the next sync."}{" "}
-          {youtubeStatus?.revenueNote ?? finance?.note ?? ""}
+          {finance?.available && finance.updatedAt ? `YouTube figures as of ${formatDateTime(finance.updatedAt)}.` : "Monthly figures arrive on the next sync."}
         </p>
         <GlassButton onClick={download} disabled={!report.months.length}>
           Download CSV
