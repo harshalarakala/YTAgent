@@ -60,6 +60,20 @@ export function parseCountInput(value: string): number | null {
   return /^\d+$/.test(cleaned) ? Number(cleaned) : null;
 }
 
+const TRACKING_PARAMS = ["si", "feature", "igsh", "igshid", "utm_source", "utm_medium", "utm_campaign"];
+
+/** A full http(s) link without share-tracking params, or null if it isn't one. */
+export function parseLinkInput(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    if (!/^https?:$/.test(url.protocol) || !/^[^.]+(\.[^.]+)+$/.test(url.hostname)) return null;
+    TRACKING_PARAMS.forEach((param) => url.searchParams.delete(param));
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function centsToDollarInput(cents: number): string {
   return ((Number.isFinite(cents) ? cents : 0) / 100).toFixed(2);
 }

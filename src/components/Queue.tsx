@@ -3,7 +3,7 @@ import { toast } from "react-toastify";
 import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
-import { dateInputToIso, formatBytes, formatDate, formatDateTime, plural, todayInputValue } from "../lib/format";
+import { dateInputToIso, formatBytes, formatDate, formatDateTime, parseLinkInput, plural, todayInputValue } from "../lib/format";
 import { compareNewest, editorLabel, editorRoster, isAwaitingUpload, isOpenLink, isWaitingToPost } from "../lib/stats";
 import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
 import {
@@ -130,14 +130,15 @@ function AddInspiration({ editor }: { editor: Person }) {
 
   const add = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!/^https?:\/\//i.test(url.trim())) {
-      toast.error("Paste a full link starting with https://");
+    const link = parseLinkInput(url);
+    if (!link) {
+      toast.error("Paste a full link, like https://www.youtube.com/shorts/…");
       return;
     }
     run(
       "add",
       async () => {
-        await createInspiration(editor, url, note);
+        await createInspiration(editor, link, note);
         setUrl("");
         setNote("");
       },
