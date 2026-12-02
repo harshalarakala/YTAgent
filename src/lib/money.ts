@@ -182,6 +182,15 @@ function previousMonthKey(month: string): string | null {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Same number as the main page's "Money earned": every short's lifetime amount, including hand-entered. */
+export function lifetimeFor(videos: VideoRecord[], scope: MoneyScope): number {
+  return videos.reduce((sum, video) => {
+    if (scope === "unclaimed") return video.editorEmail ? sum : sum + video.revenueCents;
+    if (scope !== "all" && video.editorId !== scope) return sum;
+    return sum + (video.revenueCents || 0);
+  }, 0);
+}
+
 /** Channel total for "all", otherwise that editor's or the unclaimed shorts. */
 export function earnedFor(month: MonthReport, scope: MoneyScope): number {
   if (scope === "all") return month.channelCents ?? month.trackedCents;

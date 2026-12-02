@@ -6,6 +6,7 @@ import {
   buildMoney,
   earnedFor,
   formatMonthChange,
+  lifetimeFor,
   moneyCsv,
   monthDelta,
   monthLabel,
@@ -18,6 +19,10 @@ import {
   YearLine,
 } from "../lib/money";
 import { editorLabel, editorRoster } from "../lib/stats";
+import { EditorComparison } from "./money/EditorComparison";
+import { LifetimeShorts } from "./money/LifetimeShorts";
+import { MoneyFreshness } from "./money/MoneyFreshness";
+import { RevenueBreakdown } from "./money/RevenueBreakdown";
 import { GlassButton, PageIntro, StatCard, Tabs } from "./ui";
 
 const Money: React.FC = () => {
@@ -35,6 +40,7 @@ const Money: React.FC = () => {
   const monthList = useRef<HTMLUListElement>(null);
   const month = report.months.find((item) => item.month === selected) ?? report.months[0] ?? null;
   const totals = useMemo(() => scopedTotals(report, scope), [report, scope]);
+  const lifetime = lifetimeFor(videos, scope);
   const amountOf = (item: MonthReport) => earnedFor(item, scope);
   const peak = Math.max(1, ...report.months.map((item) => Math.abs(amountOf(item))));
   const year = pacificMonth()?.slice(0, 4) ?? "";
@@ -96,6 +102,18 @@ const Money: React.FC = () => {
           ]}
         />
       ) : null}
+
+      <div className="mb-4">
+        <StatCard
+          label="Total earned"
+          value={formatMoney(lifetime)}
+          detail={
+            report.months.length && lifetime !== totals.allTimeCents
+              ? `${formatMoney(totals.allTimeCents)} is already split into months. The rest is still on shorts that YouTube has not put in a month.`
+              : "Same total as the main page. It adds up every short."
+          }
+        />
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label={report.thisMonth?.partial ? "This month so far" : "This month"} value={formatMoney(totals.thisMonthCents)} />
@@ -159,6 +177,10 @@ const Money: React.FC = () => {
         </div>
       )}
 
+      <MoneyFreshness status={youtubeStatus} finance={finance} lifetimeCents={lifetime} monthlyCents={totals.allTimeCents} />
+      <RevenueBreakdown videos={videos} scope={scope} monthlyCents={totals.allTimeCents} />
+      <EditorComparison videos={videos} report={report} roster={roster} oversee={oversee} />
+      <LifetimeShorts videos={videos} scope={scope} />
       <Notes reportManual={report.manualLifetimeCents} oversee={oversee} hasGap={report.months.some((item) => item.gapCents)} />
     </div>
   );

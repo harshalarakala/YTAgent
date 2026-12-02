@@ -307,47 +307,99 @@ async function reportRows(clients: ConnectedClients, params: Record<string, unkn
   return rows;
 }
 
+/** YouTube's month dimension only accepts a range that starts on the 1st and ends on the last day of a month. */
+function monthQueryBounds(earliest: Date): { completedStart: string; completedEnd: string; currentStart: string; currentEnd: string; current: string } {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(earliest);
+  const nowParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const num = (list: Intl.DateTimeFormatPart[], type: string) => Number(list.find((part) => part.type === type)?.value);
+  const stamp = (year: number, month: number, day: number) => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const year = num(parts, "year");
+  const month = num(parts, "month");
+  const nowYear = num(nowParts, "year");
+  const nowMonth = num(nowParts, "month");
+  const previous = nowMonth === 1 ? { year: nowYear - 1, month: 12 } : { year: nowYear, month: nowMonth - 1 };
+  const lastOf = (valueYear: number, valueMonth: number) => new Date(Date.UTC(valueYear, valueMonth, 0)).getUTCDate();
+  return {
+    completedStart: stamp(year, month, 1),
+    completedEnd: stamp(previous.year, previous.month, lastOf(previous.year, previous.month)),
+    currentStart: stamp(nowYear, nowMonth, 1),
+    currentEnd: stamp(nowYear, nowMonth, num(nowParts, "day")),
+    current: pacificMonth(),
+  };
+}
+
 /** Channel earnings by month, plus each short's earnings by month. Months are Pacific Time, matching YouTube Studio. */
 async function syncMonthly(clients: ConnectedClients, byVideoId: Map<string, DocumentSnapshot>, earliest: Date): Promise<void> {
-  const start = isoDate(new Date(Math.min(earliest.getTime(), Date.now()) - 31 * 24 * 60 * 60 * 1000));
-  const end = isoDate(new Date());
-  const current = pacificMonth();
-  const channelRows = await reportRows(clients, {
+  const bounds = monthQueryBounds(new Date(Math.min(earliest.getTime(), Date.now())));
+  const completed = bounds.completedStart <= bounds.completedEnd;
+  const channelRows = completed
+    ? await reportRows(clients, {
+        ids: "channel==MINE",
+        startDate: bounds.completedStart,
+        endDate: bounds.completedEnd,
+        metrics: "estimatedRevenue,views",
+        dimensions: "month",
+        currency: "USD",
+        sort: "month",
+      })
+    : [];
+  const currentRows = await reportRows(clients, {
     ids: "channel==MINE",
-    startDate: start,
-    endDate: end,
+    startDate: bounds.currentStart,
+    endDate: bounds.currentEnd,
     metrics: "estimatedRevenue,views",
-    dimensions: "month",
+    dimensions: "day",
     currency: "USD",
-    sort: "month",
   });
-  const months = channelRows.map((row) => ({
-    month: String(row[0]).slice(0, 7),
-    revenueCents: Math.round((Number(row[1]) || 0) * 100),
-    views: Math.round(Number(row[2]) || 0),
-    partial: String(row[0]).slice(0, 7) === current,
-  }));
+  const currentTotals = currentRows.reduce(
+    (sum, row) => ({ revenue: sum.revenue + (Number(row[1]) || 0), views: sum.views + (Number(row[2]) || 0) }),
+    { revenue: 0, views: 0 }
+  );
+  const months = [
+    ...channelRows.map((row) => ({
+      month: String(row[0]).slice(0, 7),
+      revenueCents: Math.round((Number(row[1]) || 0) * 100),
+      views: Math.round(Number(row[2]) || 0),
+      partial: false,
+    })),
+    {
+      month: bounds.current,
+      revenueCents: Math.round(currentTotals.revenue * 100),
+      views: Math.round(currentTotals.views),
+      partial: true,
+    },
+  ];
 
   const byVideo = new Map<string, Record<string, number>>();
+  const addMonth = (videoId: string, month: string, cents: number) => {
+    const currentMonths = byVideo.get(videoId) ?? {};
+    currentMonths[month] = (currentMonths[month] ?? 0) + cents;
+    byVideo.set(videoId, currentMonths);
+  };
   for (const batch of chunk([...byVideoId.keys()], 200)) {
-    const rows = await reportRows(clients, {
+    if (completed) {
+      const rows = await reportRows(clients, {
+        ids: "channel==MINE",
+        startDate: bounds.completedStart,
+        endDate: bounds.completedEnd,
+        metrics: "estimatedRevenue",
+        dimensions: "month,video",
+        filters: `video==${batch.join(",")}`,
+        currency: "USD",
+        sort: "month",
+      });
+      for (const row of rows) addMonth(String(row[1]), String(row[0]).slice(0, 7), Math.round((Number(row[2]) || 0) * 100));
+    }
+    const currentVideoRows = await reportRows(clients, {
       ids: "channel==MINE",
-      startDate: start,
-      endDate: end,
+      startDate: bounds.currentStart,
+      endDate: bounds.currentEnd,
       metrics: "estimatedRevenue",
-      dimensions: "month,video",
+      dimensions: "video",
       filters: `video==${batch.join(",")}`,
       currency: "USD",
-      sort: "month",
     });
-    for (const row of rows) {
-      const month = String(row[0]).slice(0, 7);
-      const videoId = String(row[1]);
-      const cents = Math.round((Number(row[2]) || 0) * 100);
-      const currentMonths = byVideo.get(videoId) ?? {};
-      currentMonths[month] = cents;
-      byVideo.set(videoId, currentMonths);
-    }
+    for (const row of currentVideoRows) addMonth(String(row[0]), bounds.current, Math.round((Number(row[1]) || 0) * 100));
   }
 
   const now = new Date().toISOString();
@@ -450,16 +502,23 @@ export async function syncYouTube(): Promise<SyncSummary> {
       const revenueWriter = db.bulkWriter();
       try {
         summary.revenueUpdated = await syncRevenue(clients, byVideoId, publishedAtById, earliest, revenueWriter);
-        await syncMonthly(clients, byVideoId, earliest);
       } catch (error) {
-        if (errorStatus(error) === 403) {
-          summary.revenueNote = "YouTube didn't share revenue. That needs the channel in the YouTube Partner Program. Monthly totals stay empty and hand-entered amounts are kept.";
-          await FINANCE_DOC.set({ available: false, note: summary.revenueNote, updatedAt: new Date().toISOString() }, { merge: true });
-        } else {
-          summary.revenueNote = `Revenue sync failed: ${errorMessage(error)}`;
-        }
+        summary.revenueNote =
+          errorStatus(error) === 403
+            ? "YouTube didn't share revenue. That needs the channel in the YouTube Partner Program. Monthly totals stay empty and hand-entered amounts are kept."
+            : `Revenue sync failed: ${errorMessage(error)}`;
       }
       await revenueWriter.close();
+      try {
+        await syncMonthly(clients, byVideoId, earliest);
+      } catch (error) {
+        const monthlyNote =
+          errorStatus(error) === 403
+            ? "YouTube didn't share monthly revenue. That needs the channel in the YouTube Partner Program."
+            : `Monthly totals failed: ${errorMessage(error)}`;
+        summary.revenueNote = summary.revenueNote ? `${summary.revenueNote} ${monthlyNote}` : monthlyNote;
+        await FINANCE_DOC.set({ available: false, note: monthlyNote, updatedAt: new Date().toISOString() }, { merge: true });
+      }
     }
 
     await STATUS_DOC.set({
