@@ -164,10 +164,18 @@ export async function reviewVideo(id: string, state: ReviewState, note: string):
   });
 }
 
+/** Call straight from a click handler: the tab opens before the await, or Safari treats it as an unrequested popup. */
 export async function openFinalCut(storagePath: string): Promise<void> {
   if (!storagePath) throw new Error("Sample shorts do not have a video file.");
-  const url = await getDownloadURL(ref(storage, storagePath));
-  window.open(url, "_blank", "noopener,noreferrer");
+  const tab = window.open("", "_blank");
+  if (!tab) throw new Error("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
+  tab.opener = null;
+  try {
+    tab.location.href = await getDownloadURL(ref(storage, storagePath));
+  } catch (error) {
+    tab.close();
+    throw error;
+  }
 }
 
 export async function createInspiration(editor: Person, url: string, note: string): Promise<void> {
