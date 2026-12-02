@@ -1,4 +1,5 @@
 import { activePeople } from "../config/defaults";
+import { pacificMonth } from "./money";
 import { emptyYouTube } from "../services/dashboardService";
 import { shortsUrl } from "../services/youtubeUpload";
 import { DashboardConfig, InspirationRecord, Person, VideoRecord, YouTubeConnectionStatus } from "../types";
@@ -41,6 +42,12 @@ function sampleVideo(editor: Person, index: number, offset: number, config: Dash
     sizeBytes: 8_000_000 + index * 1_500_000,
     revenueSource: live ? "youtube" : "manual",
     revenueManualCents: null,
+    revenueByMonth: live
+      ? {
+          [pacificMonth(daysAgo(index + 1)) ?? ""]: Math.round(views * 0.05),
+          [pacificMonth(daysAgo(0)) ?? ""]: Math.round(views * 0.09),
+        }
+      : {},
     youtube: {
       ...emptyYouTube(config.channel.channelId),
       videoId: live ? `sampleVid${offset}${index}` : null,

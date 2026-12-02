@@ -72,6 +72,22 @@ export interface YouTubeSyncSummary {
   revenueNote: string | null;
 }
 
+export interface ChannelMonth {
+  month: string;
+  revenueCents: number;
+  views: number;
+  partial: boolean;
+}
+
+export interface ChannelFinance {
+  available: boolean;
+  currency: string;
+  timezone: string;
+  updatedAt: string | null;
+  months: ChannelMonth[];
+  note: string | null;
+}
+
 export interface YouTubeConnectionStatus {
   connected: boolean;
   channelId: string;
@@ -107,6 +123,8 @@ export interface VideoRecord {
   revenueSource: RevenueSource;
   /** The hand-entered revenue that YouTube's figure replaced, if any. */
   revenueManualCents: number | null;
+  /** YouTube earnings by Pacific-Time month, in cents. Absent until a sync has run. */
+  revenueByMonth: Record<string, number>;
   status: VideoStatus;
   review: ReviewMeta;
   fileName: string;

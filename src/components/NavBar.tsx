@@ -29,6 +29,7 @@ const NavBar: React.FC = () => {
           { id: "overview", label: "Overview" },
           { id: "queue", label: role === "editor" ? "My queue" : "Queues" },
           { id: "videos", label: "Videos" },
+          { id: "money", label: "Money" },
           ...(role === "editor" ? [{ id: "submit", label: "Submit" }] : []),
           ...(role === "owner" ? [{ id: "settings", label: "Settings" }] : []),
         ];

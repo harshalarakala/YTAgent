@@ -2,6 +2,7 @@ import React, { useContext, useEffect } from "react";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import LoadingScreen from "./components/LoadingScreen";
+import Money from "./components/Money";
 import NavBar from "./components/NavBar";
 import Overview from "./components/Overview";
 import Queue from "./components/Queue";
@@ -106,6 +107,8 @@ function renderSection(section: string, role: Role) {
   switch (section) {
     case "videos":
       return <VideoLog />;
+    case "money":
+      return <Money />;
     case "queue":
       return <Queue />;
     case "submit":

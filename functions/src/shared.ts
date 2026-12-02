@@ -37,6 +37,7 @@ export const bucket = () => getStorage().bucket(STORAGE_BUCKET);
 
 export const CONFIG_DOC = db.doc("ytagent_config/dashboard");
 export const STATUS_DOC = db.doc("ytagent_youtube/status");
+export const FINANCE_DOC = db.doc("ytagent_youtube/finance");
 export const TOKEN_DOC = db.doc("ytagent_private/youtube");
 export const VIDEOS = db.collection("ytagent_videos");
 

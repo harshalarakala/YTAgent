@@ -15,6 +15,8 @@ import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { DEFAULT_CONFIG, withDerivedEmails } from "../config/defaults";
 import { videoContentType } from "../lib/videoFile";
 import {
+  ChannelFinance,
+  ChannelMonth,
   DashboardConfig,
   InspirationPatch,
   InspirationRecord,
@@ -36,6 +38,7 @@ import { auth, db, storage } from "./firebaseConfig";
 
 const CONFIG_DOC = doc(db, "ytagent_config", "dashboard");
 const YOUTUBE_STATUS_DOC = doc(db, "ytagent_youtube", "status");
+const FINANCE_DOC = doc(db, "ytagent_youtube", "finance");
 const VIDEOS = collection(db, "ytagent_videos");
 const INSPIRATIONS = collection(db, "ytagent_inspirations");
 
@@ -246,6 +249,35 @@ export function subscribeYouTubeStatus(
   );
 }
 
+export function subscribeFinance(onData: (finance: ChannelFinance | null) => void, onError: (message: string) => void): () => void {
+  return onSnapshot(
+    FINANCE_DOC,
+    (snapshot) => onData(snapshot.exists() ? normalizeFinance(snapshot.data()) : null),
+    (error) => onError(error.message)
+  );
+}
+
+function normalizeFinance(data: DocumentData): ChannelFinance {
+  const months = Array.isArray(data.months) ? data.months.map(normalizeChannelMonth).filter((month) => month.month) : [];
+  return {
+    available: data.available !== false,
+    currency: stringOr(data.currency, "USD"),
+    timezone: stringOr(data.timezone, "America/Los_Angeles"),
+    updatedAt: data.updatedAt ? String(data.updatedAt) : null,
+    months,
+    note: data.note ? String(data.note) : null,
+  };
+}
+
+function normalizeChannelMonth(value: DocumentData): ChannelMonth {
+  return {
+    month: /^\d{4}-\d{2}$/.test(String(value?.month ?? "")) ? String(value.month) : "",
+    revenueCents: numberOr(value?.revenueCents, 0),
+    views: numberOr(value?.views, 0),
+    partial: value?.partial === true,
+  };
+}
+
 export function emptyYouTube(channelId: string): YouTubeMeta {
   return {
     videoId: null,
@@ -295,6 +327,7 @@ export function buildVideoRecord(input: {
     revenueCents: 0,
     revenueSource: "manual",
     revenueManualCents: null,
+    revenueByMonth: {},
     status: "submitted",
     review: emptyReview(),
     fileName: input.file.name,
@@ -366,6 +399,7 @@ function normalizeVideo(id: string, data: DocumentData): VideoRecord {
     revenueCents: numberOr(data.revenueCents, 0),
     revenueSource: data.revenueSource === "youtube" ? "youtube" : "manual",
     revenueManualCents: data.revenueManualCents == null ? null : numberOr(data.revenueManualCents, 0),
+    revenueByMonth: normalizeMonthMap(data.revenueByMonth),
     status: isVideoStatus(data.status) ? data.status : "submitted",
     review: normalizeReview(data.review),
     fileName: stringOr(data.fileName, ""),
@@ -485,6 +519,17 @@ function isPrivacy(value: unknown): value is YouTubePrivacy {
 
 function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function normalizeMonthMap(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object") return {};
+  const months: Record<string, number> = {};
+  for (const [month, amount] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}$/.test(month)) continue;
+    const cents = numberOr(amount, 0);
+    if (cents !== 0) months[month] = cents;
+  }
+  return months;
 }
 
 function numberOr(value: unknown, fallback: number): number {

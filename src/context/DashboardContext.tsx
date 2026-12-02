@@ -13,12 +13,13 @@ import {
   seedDashboardConfig,
   setSampleMode,
   subscribeConfig,
+  subscribeFinance,
   subscribeInspirations,
   subscribeUnclaimedVideos,
   subscribeVideos,
   subscribeYouTubeStatus,
 } from "../services/dashboardService";
-import { DashboardConfig, InspirationRecord, Person, Role, VideoRecord, YouTubeConnectionStatus } from "../types";
+import { ChannelFinance, DashboardConfig, InspirationRecord, Person, Role, VideoRecord, YouTubeConnectionStatus } from "../types";
 
 type ConfigStatus = "loading" | "ready" | "missing" | "error";
 
@@ -37,6 +38,7 @@ interface DashboardContextValue {
   unclaimedVideos: VideoRecord[];
   inspirations: InspirationRecord[];
   youtubeStatus: YouTubeConnectionStatus | null;
+  channelFinance: ChannelFinance | null;
   loading: boolean;
   loadingSteps: LoadingStep[];
   error: string | null;
@@ -70,6 +72,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [videosReady, setVideosReady] = useState(false);
   const [inspirationsReady, setInspirationsReady] = useState(false);
   const [liveYouTubeStatus, setLiveYouTubeStatus] = useState<YouTubeConnectionStatus | null>(null);
+  const [liveFinance, setLiveFinance] = useState<ChannelFinance | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
   const [viewAs, setViewAsState] = useState<ViewAs>(() => (localStorage.getItem(VIEW_AS_KEY) as ViewAs | null) ?? "self");
@@ -199,8 +202,14 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   useEffect(() => {
     setLiveYouTubeStatus(null);
+    setLiveFinance(null);
     if (useSample || !canOversee(actualRole)) return undefined;
-    return subscribeYouTubeStatus(setLiveYouTubeStatus, () => setLiveYouTubeStatus(null));
+    const stopStatus = subscribeYouTubeStatus(setLiveYouTubeStatus, () => setLiveYouTubeStatus(null));
+    const stopFinance = subscribeFinance(setLiveFinance, () => setLiveFinance(null));
+    return () => {
+      stopStatus();
+      stopFinance();
+    };
   }, [actualRole, useSample]);
 
   const editors = activePeople(config.editors);
@@ -264,6 +273,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     unclaimedVideos,
     inspirations,
     youtubeStatus: useSample ? sampleYouTubeStatus(config) : liveYouTubeStatus,
+    channelFinance: useSample ? null : liveFinance,
     loading: loadingSteps.some((step) => !step.done),
     loadingSteps,
     error: useSample ? null : error,

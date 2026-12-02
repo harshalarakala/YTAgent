@@ -4,7 +4,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import { assertConnected } from "./oauth";
 import { ConnectedClients, connectedClients, disconnectIfRevoked } from "./youtubeClient";
-import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS, verifiedEmail } from "./shared";
+import { CONFIG_DOC, db, errorMessage, errorStatus, FINANCE_DOC, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS, verifiedEmail } from "./shared";
 
 const RECENT_UPLOADS_TO_SCAN = 500;
 const MAX_SHORT_SECONDS = 180;
@@ -245,6 +245,89 @@ async function syncRevenue(
   return updated;
 }
 
+function pacificMonth(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit" }).format(date).slice(0, 7);
+}
+
+/** Pages through a report. Stops if YouTube repeats a page instead of advancing. */
+async function reportRows(clients: ConnectedClients, params: Record<string, unknown>): Promise<unknown[][]> {
+  const rows: unknown[][] = [];
+  let startIndex = 1;
+  let previous = "";
+  for (;;) {
+    const report = await clients.analytics.reports.query({ ...params, startIndex, maxResults: 200 });
+    const batch = (report.data.rows ?? []) as unknown[][];
+    if (!batch.length) break;
+    const marker = JSON.stringify(batch[0]);
+    if (marker === previous) break;
+    previous = marker;
+    rows.push(...batch);
+    if (batch.length < 200 || rows.length > 20000) break;
+    startIndex += batch.length;
+  }
+  return rows;
+}
+
+/** Channel earnings by month, plus each short's earnings by month. Months are Pacific Time, matching YouTube Studio. */
+async function syncMonthly(clients: ConnectedClients, byVideoId: Map<string, DocumentSnapshot>, earliest: Date): Promise<void> {
+  const start = isoDate(new Date(Math.min(earliest.getTime(), Date.now()) - 31 * 24 * 60 * 60 * 1000));
+  const end = isoDate(new Date());
+  const current = pacificMonth();
+  const channelRows = await reportRows(clients, {
+    ids: "channel==MINE",
+    startDate: start,
+    endDate: end,
+    metrics: "estimatedRevenue,views",
+    dimensions: "month",
+    currency: "USD",
+    sort: "month",
+  });
+  const months = channelRows.map((row) => ({
+    month: String(row[0]).slice(0, 7),
+    revenueCents: Math.round((Number(row[1]) || 0) * 100),
+    views: Math.round(Number(row[2]) || 0),
+    partial: String(row[0]).slice(0, 7) === current,
+  }));
+
+  const byVideo = new Map<string, Record<string, number>>();
+  for (const batch of chunk([...byVideoId.keys()], 200)) {
+    const rows = await reportRows(clients, {
+      ids: "channel==MINE",
+      startDate: start,
+      endDate: end,
+      metrics: "estimatedRevenue",
+      dimensions: "month,video",
+      filters: `video==${batch.join(",")}`,
+      currency: "USD",
+      sort: "month",
+    });
+    for (const row of rows) {
+      const month = String(row[0]).slice(0, 7);
+      const videoId = String(row[1]);
+      const cents = Math.round((Number(row[2]) || 0) * 100);
+      const currentMonths = byVideo.get(videoId) ?? {};
+      currentMonths[month] = cents;
+      byVideo.set(videoId, currentMonths);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const writer = db.bulkWriter();
+  for (const [videoId, revenueByMonth] of byVideo) {
+    const doc = byVideoId.get(videoId);
+    if (doc?.exists) writer.update(doc.ref, { revenueByMonth });
+  }
+  await writer.close();
+  await FINANCE_DOC.set({
+    available: true,
+    currency: "USD",
+    timezone: "America/Los_Angeles",
+    months,
+    note: null,
+    updatedAt: now,
+  });
+}
+
 export async function syncYouTube(): Promise<SyncSummary> {
   const clients = assertConnected(await connectedClients());
   const summary: SyncSummary = { linked: 0, imported: 0, updated: 0, missing: 0, revenueUpdated: 0, revenueNote: null };
@@ -326,9 +409,11 @@ export async function syncYouTube(): Promise<SyncSummary> {
       const revenueWriter = db.bulkWriter();
       try {
         summary.revenueUpdated = await syncRevenue(clients, byVideoId, publishedAtById, earliest, revenueWriter);
+        await syncMonthly(clients, byVideoId, earliest);
       } catch (error) {
         if (errorStatus(error) === 403) {
-          summary.revenueNote = "YouTube didn't share revenue. That needs the channel in the YouTube Partner Program. Revenue stays manual for now.";
+          summary.revenueNote = "YouTube didn't share revenue. That needs the channel in the YouTube Partner Program. Monthly totals stay empty and hand-entered amounts are kept.";
+          await FINANCE_DOC.set({ available: false, note: summary.revenueNote, updatedAt: new Date().toISOString() }, { merge: true });
         } else {
           summary.revenueNote = `Revenue sync failed: ${errorMessage(error)}`;
         }
