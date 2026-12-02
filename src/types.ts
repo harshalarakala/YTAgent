@@ -56,6 +56,7 @@ export interface YouTubeMeta {
   uploadState: YouTubeUploadState;
   uploadError: string | null;
   queuedAt: string | null;
+  uploadStartedAt: string | null;
   linkedBy: YouTubeLinkSource | null;
   likes: number;
   comments: number;

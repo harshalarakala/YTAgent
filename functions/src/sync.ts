@@ -7,6 +7,7 @@ import { ConnectedClients, connectedClients, disconnectIfRevoked } from "./youtu
 import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS, verifiedEmail } from "./shared";
 
 const RECENT_UPLOADS_TO_SCAN = 150;
+const STALE_UPLOAD_MS = 20 * 60 * 1000;
 
 export interface SyncSummary {
   linked: number;
@@ -54,10 +55,16 @@ async function recentUploads(clients: ConnectedClients) {
   return items;
 }
 
+function uploadInFlight(doc: QueryDocumentSnapshot): boolean {
+  if (doc.get("youtube.uploadState") !== "uploading") return false;
+  const startedAt = Date.parse(String(doc.get("youtube.uploadStartedAt") ?? ""));
+  return Number.isFinite(startedAt) && Date.now() - startedAt < STALE_UPLOAD_MS;
+}
+
 async function linkManualPosts(clients: ConnectedClients, docs: QueryDocumentSnapshot[], writer: FirebaseFirestore.BulkWriter): Promise<Map<string, string>> {
   const linked = new Map<string, string>();
   const takenIds = new Set(docs.map((doc) => doc.get("youtube.videoId")).filter(Boolean));
-  const unlinked = docs.filter((doc) => !doc.get("youtube.videoId") && doc.get("youtube.uploadState") !== "uploading" && doc.get("storagePath"));
+  const unlinked = docs.filter((doc) => !doc.get("youtube.videoId") && !uploadInFlight(doc) && doc.get("storagePath"));
   if (!unlinked.length) return linked;
 
   const uploads = (await recentUploads(clients)).filter((item) => !takenIds.has(item.videoId));

@@ -3,7 +3,7 @@ import { toast } from "react-toastify";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
-import { dateInputToIso, formatBytes, formatDate, plural, todayInputValue } from "../lib/format";
+import { dateInputToIso, formatBytes, formatDate, formatDateTime, plural, todayInputValue } from "../lib/format";
 import { compareNewest, isAwaitingUpload, isOpenLink } from "../lib/stats";
 import {
   createInspiration,
@@ -12,6 +12,7 @@ import {
   reviewVideo,
   updateInspiration,
   updateVideo,
+  updateVideoFields,
 } from "../services/dashboardService";
 import { DEFAULT_DESCRIPTION, linkPostedVideo, queueYouTubeUpload } from "../services/youtubeUpload";
 import { InspirationRecord, Person, ReviewState, Role, VideoRecord, YouTubePrivacy } from "../types";
@@ -270,8 +271,27 @@ function UploadControls({ video }: { video: VideoRecord }) {
   const [uploadDate, setUploadDate] = useState(todayInputValue());
   const { busy, run } = useAsyncAction();
   const canPost = youtubeStatus?.connected === true && youtubeStatus.canUpload;
-  const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
+  const uploading = video.youtube.uploadState === "uploading";
+  const posting = uploading || video.youtube.uploadState === "queued";
+  const now = useNow(posting);
+  const startedAt = uploading ? video.youtube.uploadStartedAt : video.youtube.queuedAt;
+  const stuck = posting && (!startedAt || now - Date.parse(startedAt) > STUCK_AFTER_MS);
   const fallback = "Could not update this cut";
+
+  const reset = () =>
+    run(
+      "reset",
+      () =>
+        updateVideoFields(video.id, {
+          status: "ready",
+          "youtube.uploadState": "failed",
+          "youtube.uploadError": uploading
+            ? "Upload timed out. Check YouTube Studio before retrying."
+            : "The upload never started. Check that the YouTube functions are deployed, then try again.",
+        }),
+      "Reset",
+      fallback
+    );
 
   const post = () => {
     const scheduled = publishAt ? new Date(publishAt) : null;
@@ -291,9 +311,18 @@ function UploadControls({ video }: { video: VideoRecord }) {
     return (
       <div className="mt-5 border-t border-gray-200 pt-4 text-sm text-gray-700">
         <p className="font-semibold text-gray-900">
-          {video.youtube.uploadState === "uploading" ? "Uploading to YouTube…" : "Waiting to upload…"}
+          {stuck ? "This upload looks stuck" : uploading ? "Uploading to YouTube…" : "Waiting to upload…"}
         </p>
-        <p className="mt-1">This card moves to Videos with its link once YouTube has the file.</p>
+        <p className="mt-1">
+          {stuck
+            ? `It started ${startedAt ? formatDateTime(startedAt) : "a while ago"} and hasn't finished. Reset it to post again or paste the link.`
+            : "This card moves to Videos with its link once YouTube has the file."}
+        </p>
+        {stuck ? (
+          <GlassButton className="mt-3" disabled={busy !== null} onClick={reset}>
+            {busy === "reset" ? "Resetting" : "Reset"}
+          </GlassButton>
+        ) : null}
       </div>
     );
   }
@@ -373,6 +402,20 @@ function UploadControls({ video }: { video: VideoRecord }) {
       </div>
     </div>
   );
+}
+
+const STUCK_AFTER_MS = 15 * 60 * 1000;
+
+/** Current time, ticking every minute while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return undefined;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
 }
 
 export default Queue;
