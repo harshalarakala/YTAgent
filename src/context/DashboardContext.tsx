@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { User } from "firebase/auth";
-import { activePeople, canOversee, DEFAULT_CONFIG } from "../config/defaults";
+import { activePeople, canOversee, DEFAULT_CONFIG, normalizeEmail } from "../config/defaults";
 import { useAuth } from "../hooks/useAuth";
 import { refreshMyAccess } from "../services/authService";
 import { buildSampleData, sampleYouTubeStatus } from "../lib/sampleData";
@@ -180,7 +180,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const role: Role = effectiveViewAs === "management_partner" ? "management_partner" : viewedEditor ? "editor" : actualRole;
   const currentEditor =
-    viewedEditor ?? (actualRole === "editor" ? editors.find((editor) => editor.email.toLowerCase() === email) ?? null : null);
+    viewedEditor ?? (actualRole === "editor" ? editors.find((editor) => normalizeEmail(editor.email) === email) ?? null : null);
 
   const sample = useMemo(() => (useSample ? buildSampleData(config) : null), [config, useSample]);
   const allVideos = sample ? sample.videos : liveVideos;

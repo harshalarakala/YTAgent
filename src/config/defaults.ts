@@ -35,12 +35,24 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 export function withDerivedEmails(config: DashboardConfig): DashboardConfig {
+  const editors = normalizeEmails(config.editors);
+  const managementPartners = normalizeEmails(config.managementPartners);
   return {
     ...config,
-    ownerEmail: config.ownerEmail.trim().toLowerCase(),
-    editorEmails: activeEmails(config.editors),
-    managementPartnerEmails: activeEmails(config.managementPartners),
+    editors,
+    managementPartners,
+    ownerEmail: normalizeEmail(config.ownerEmail),
+    editorEmails: activeEmails(editors),
+    managementPartnerEmails: activeEmails(managementPartners),
   };
+}
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function normalizeEmails(people: Person[]): Person[] {
+  return people.map((person) => ({ ...person, email: normalizeEmail(person.email) }));
 }
 
 export function activePeople(people: Person[]): Person[] {
@@ -52,7 +64,5 @@ export function canOversee(role: Role): boolean {
 }
 
 function activeEmails(people: Person[]): string[] {
-  return people
-    .filter((person) => person.active && person.email.trim())
-    .map((person) => person.email.trim().toLowerCase());
+  return people.filter((person) => person.active && person.email).map((person) => person.email);
 }
