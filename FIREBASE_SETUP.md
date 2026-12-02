@@ -34,7 +34,9 @@ The YTAgent part of `firestore.main.rules`, for reference:
 
 ```
 function signedIn() {
-  return request.auth != null;
+  return request.auth != null
+    && request.auth.token.email != null
+    && request.auth.token.email_verified == true;
 }
 function email() {
   return request.auth.token.email.lower();
@@ -106,6 +108,11 @@ match /ytagent_private/{docId} {
 Storage rules cannot read the `main` Firestore database. Instead, the `ytagentSyncAccessOnConfig` function copies each person's role from Settings onto their Google sign-in as the `ytagentRole` claim whenever Settings is saved. Adding or removing editors and partners in Settings is all that's needed; nothing here changes.
 
 ```
+function ytVerified() {
+  return request.auth != null
+    && request.auth.token.email != null
+    && request.auth.token.email_verified == true;
+}
 function ytRole() {
   return request.auth.token.get('ytagentRole', '');
 }
@@ -114,11 +121,11 @@ function ytIsOwner() {
 }
 
 match /ytagent/final-cuts/{uid}/{videoId}/{fileName} {
-  allow read: if request.auth != null
+  allow read: if ytVerified()
     && (ytIsOwner()
         || ytRole() == 'management_partner'
         || (request.auth.uid == uid && ytRole() == 'editor'));
-  allow write: if request.auth != null
+  allow write: if ytVerified()
     && request.auth.uid == uid
     && (ytRole() == 'editor' || ytIsOwner())
     && request.resource.size < 2 * 1024 * 1024 * 1024
