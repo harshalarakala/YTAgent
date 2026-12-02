@@ -7,11 +7,8 @@ import { isAwaitingUpload, sumTotals, totalsForEditor } from "../lib/stats";
 import { PageIntro, StatCard } from "./ui";
 
 const Overview: React.FC = () => {
-  const { config, videos, inspirations, role, user } = useDashboard();
-  const email = (user?.email || "").toLowerCase();
-  const editors = activePeople(config.editors).filter(
-    (editor) => canOversee(role) || editor.email.toLowerCase() === email
-  );
+  const { config, videos, inspirations, role, currentEditor } = useDashboard();
+  const editors = canOversee(role) ? activePeople(config.editors) : currentEditor ? [currentEditor] : [];
   const totals = useMemo(() => sumTotals(videos), [videos]);
   const waiting = videos.filter(isAwaitingUpload);
   const needsReview = waiting.filter((video) => video.review.state === "pending").length;

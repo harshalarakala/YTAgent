@@ -1,17 +1,21 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { User } from "firebase/auth";
-import { DEFAULT_CONFIG, OWNER_EMAIL } from "../config/defaults";
+import { activePeople, DEFAULT_CONFIG, OWNER_EMAIL } from "../config/defaults";
 import { useAuth } from "../hooks/useAuth";
+import { buildSampleData } from "../lib/sampleData";
 import {
   saveDashboardConfig,
   seedDashboardConfig,
+  setSampleMode,
   subscribeConfig,
   subscribeInspirations,
   subscribeVideos,
 } from "../services/dashboardService";
-import { DashboardConfig, InspirationRecord, Role, VideoRecord } from "../types";
+import { DashboardConfig, InspirationRecord, Person, Role, VideoRecord } from "../types";
 
 type ConfigStatus = "loading" | "ready" | "missing" | "error";
+
+export type ViewAs = "self" | "management_partner" | `editor:${string}`;
 
 interface DashboardContextValue {
   config: DashboardConfig;
@@ -21,9 +25,19 @@ interface DashboardContextValue {
   loading: boolean;
   error: string | null;
   role: Role;
+  actualRole: Role;
+  currentEditor: Person | null;
   user: User | null;
+  viewAs: ViewAs;
+  setViewAs: (next: ViewAs) => void;
+  sampleData: boolean;
+  setSampleData: (next: boolean) => void;
+  testing: boolean;
   saveConfig: (config: DashboardConfig) => Promise<void>;
 }
+
+const VIEW_AS_KEY = "ytagent:viewAs";
+const SAMPLE_KEY = "ytagent:sampleData";
 
 const DashboardContext = createContext<DashboardContextValue | undefined>(undefined);
 
@@ -31,10 +45,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const auth = useAuth();
   const [config, setConfig] = useState<DashboardConfig>(DEFAULT_CONFIG);
   const [configStatus, setConfigStatus] = useState<ConfigStatus>("loading");
-  const [videos, setVideos] = useState<VideoRecord[]>([]);
-  const [inspirations, setInspirations] = useState<InspirationRecord[]>([]);
+  const [liveVideos, setLiveVideos] = useState<VideoRecord[]>([]);
+  const [liveInspirations, setLiveInspirations] = useState<InspirationRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
+  const [viewAs, setViewAsState] = useState<ViewAs>(() => (localStorage.getItem(VIEW_AS_KEY) as ViewAs | null) ?? "self");
+  const [sampleData, setSampleDataState] = useState(() => localStorage.getItem(SAMPLE_KEY) === "1");
   const email = auth.user?.email?.toLowerCase() ?? "";
 
   useEffect(() => {
@@ -68,7 +84,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => unsubscribe();
   }, [auth.isAuthenticated, auth.isOwner, seeded]);
 
-  const role = useMemo<Role>(() => {
+  const actualRole = useMemo<Role>(() => {
     if (!email) return "none";
     if (auth.isOwner || email === config.ownerEmail.toLowerCase() || email === OWNER_EMAIL) return "owner";
     if (config.managementPartnerEmails.includes(email)) return "management_partner";
@@ -76,27 +92,71 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return "none";
   }, [auth.isOwner, config.editorEmails, config.managementPartnerEmails, config.ownerEmail, email]);
 
+  const isOwner = actualRole === "owner";
+  const useSample = isOwner && sampleData;
+
   useEffect(() => {
-    setVideos([]);
-    setInspirations([]);
-    if (role === "none" || configStatus !== "ready") return undefined;
-    const stopVideos = subscribeVideos(role, email, setVideos, setError);
-    const stopInspirations = subscribeInspirations(role, email, setInspirations, setError);
+    setSampleMode(useSample);
+  }, [useSample]);
+
+  useEffect(() => {
+    setLiveVideos([]);
+    setLiveInspirations([]);
+    if (useSample || actualRole === "none" || configStatus !== "ready") return undefined;
+    const stopVideos = subscribeVideos(actualRole, email, setLiveVideos, setError);
+    const stopInspirations = subscribeInspirations(actualRole, email, setLiveInspirations, setError);
     return () => {
       stopVideos();
       stopInspirations();
     };
-  }, [configStatus, email, role]);
+  }, [actualRole, configStatus, email, useSample]);
+
+  const editors = activePeople(config.editors);
+  const viewedEditor = isOwner && viewAs.startsWith("editor:") ? editors.find((editor) => `editor:${editor.id}` === viewAs) ?? null : null;
+  const effectiveViewAs: ViewAs = !isOwner || (viewAs.startsWith("editor:") && !viewedEditor) ? "self" : viewAs;
+
+  const role: Role = effectiveViewAs === "management_partner" ? "management_partner" : viewedEditor ? "editor" : actualRole;
+  const currentEditor =
+    viewedEditor ?? (actualRole === "editor" ? editors.find((editor) => editor.email.toLowerCase() === email) ?? null : null);
+
+  const sample = useMemo(() => (useSample ? buildSampleData(config) : null), [config, useSample]);
+  const allVideos = sample ? sample.videos : liveVideos;
+  const allInspirations = sample ? sample.inspirations : liveInspirations;
+  const videos = useMemo(
+    () => (role === "editor" ? allVideos.filter((video) => video.editorId === currentEditor?.id) : allVideos),
+    [allVideos, currentEditor?.id, role]
+  );
+  const inspirations = useMemo(
+    () => (role === "editor" ? allInspirations.filter((item) => item.editorId === currentEditor?.id) : allInspirations),
+    [allInspirations, currentEditor?.id, role]
+  );
+
+  const setViewAs = (next: ViewAs) => {
+    localStorage.setItem(VIEW_AS_KEY, next);
+    setViewAsState(next);
+  };
+
+  const setSampleData = (next: boolean) => {
+    localStorage.setItem(SAMPLE_KEY, next ? "1" : "0");
+    setSampleDataState(next);
+  };
 
   const value: DashboardContextValue = {
     config,
-    configStatus,
+    configStatus: useSample ? "ready" : configStatus,
     videos,
     inspirations,
-    loading: auth.isLoading || (auth.isAuthenticated && configStatus === "loading"),
-    error,
+    loading: auth.isLoading || (auth.isAuthenticated && configStatus === "loading" && !useSample),
+    error: useSample ? null : error,
     role,
+    actualRole,
+    currentEditor,
     user: auth.user,
+    viewAs: effectiveViewAs,
+    setViewAs,
+    sampleData: useSample,
+    setSampleData,
+    testing: isOwner && (effectiveViewAs !== "self" || useSample),
     saveConfig: saveDashboardConfig,
   };
 

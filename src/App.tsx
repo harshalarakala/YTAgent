@@ -7,6 +7,7 @@ import Queue from "./components/Queue";
 import Settings from "./components/Settings";
 import SignInGate from "./components/SignInGate";
 import SubmitCut from "./components/SubmitCut";
+import TestingBar from "./components/TestingBar";
 import VideoLog from "./components/VideoLog";
 import { AppContext, SectionProvider } from "./context/AppContext";
 import { DashboardProvider, useDashboard } from "./context/DashboardContext";
@@ -39,7 +40,10 @@ const Shell: React.FC = () => {
           {dashboard.loading ? (
             <p className="text-lg font-semibold text-gray-700">Loading {dashboard.config.channel.name}…</p>
           ) : (
-            <SectionBody />
+            <>
+              <TestingBar />
+              <SectionBody />
+            </>
           )}
           <footer className="mt-16 flex flex-col gap-2 border-t border-gray-200 pt-6 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
             <p>
@@ -65,7 +69,7 @@ const SectionBody: React.FC = () => {
   if (!app) throw new Error("SectionBody must be used within a SectionProvider");
 
   if (!dashboard.user) return <SignInGate />;
-  if (dashboard.configStatus === "missing" && dashboard.role !== "owner") {
+  if (dashboard.configStatus === "missing" && dashboard.actualRole !== "owner") {
     return (
       <p className="max-w-xl text-gray-700">
         {dashboard.config.channel.name} is not initialized yet. Sign in with the channel owner Google account once so the dashboard can create its settings.
@@ -118,7 +122,7 @@ function SetupHelp({ message, channelName }: { message: string | null; channelNa
       {message ? <p className="mt-2 font-mono text-xs text-gray-500">{message}</p> : null}
       {denied ? (
         <p className="mt-3">
-          This app uses the same Firebase project as harshalarakala.com. Publish the YTAgent rules in FIREBASE_SETUP.md, and add ytagent.harshalarakala.com to Authentication authorized domains. Until then, sign-in works and saved shorts will not.
+          This app uses the same Firebase project as harshalarakala.com. Publish the YTAgent rules in FIREBASE_SETUP.md, and add ytagent.harshalarakala.com to Authentication authorized domains. Until then, sign-in works but saving does not. Turn on Sample data in the testing bar to click through every role in the meantime.
         </p>
       ) : (
         <p className="mt-3">Check the browser console and Firebase project personalwebsite-85df2.</p>

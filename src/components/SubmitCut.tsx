@@ -7,13 +7,11 @@ import { buildVideoRecord, createVideo, updateInspiration, uploadFinalCut } from
 import { Field, GlassButton, PageIntro } from "./ui";
 
 const SubmitCut: React.FC = () => {
-  const { config, inspirations, role, user } = useDashboard();
+  const { config, inspirations, role, currentEditor } = useDashboard();
   const editors = activePeople(config.editors);
-  const email = (user?.email || "").toLowerCase();
-  const selfEditor = useMemo(() => editors.find((editor) => editor.email.toLowerCase() === email), [editors, email]);
   const lockedEditor = role === "editor";
-  const [editorId, setEditorId] = useState(selfEditor?.id || editors[0]?.id || "");
-  const chosenEditorId = lockedEditor ? selfEditor?.id || "" : editorId;
+  const [editorId, setEditorId] = useState(currentEditor?.id || editors[0]?.id || "");
+  const chosenEditorId = lockedEditor ? currentEditor?.id || "" : editorId;
   const openLinks = useMemo(
     () =>
       inspirations

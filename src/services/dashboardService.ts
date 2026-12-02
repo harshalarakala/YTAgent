@@ -35,6 +35,16 @@ const CONFIG_DOC = doc(db, "ytagent_config", "dashboard");
 const VIDEOS = collection(db, "ytagent_videos");
 const INSPIRATIONS = collection(db, "ytagent_inspirations");
 
+let sampleMode = false;
+
+export function setSampleMode(enabled: boolean): void {
+  sampleMode = enabled;
+}
+
+function guardWrite(): void {
+  if (sampleMode) throw new Error("Sample data is read-only. Turn off sample data in testing mode to save changes.");
+}
+
 export function subscribeConfig(
   onData: (config: DashboardConfig | null) => void,
   onError: (message: string) => void
@@ -81,6 +91,7 @@ export async function seedDashboardConfig(): Promise<void> {
 }
 
 export async function saveDashboardConfig(config: DashboardConfig): Promise<void> {
+  guardWrite();
   await setDoc(CONFIG_DOC, withDerivedEmails(config));
 }
 
@@ -89,6 +100,7 @@ export async function uploadFinalCut(
   file: File,
   onProgress: (percent: number) => void
 ): Promise<{ storagePath: string }> {
+  guardWrite();
   const user = auth.currentUser;
   if (!user) throw new Error("Sign in before uploading a final cut.");
   const storagePath = `ytagent/final-cuts/${user.uid}/${videoId}/${safeFileName(file.name)}`;
@@ -112,18 +124,22 @@ export async function uploadFinalCut(
 }
 
 export async function createVideo(record: VideoRecord): Promise<void> {
+  guardWrite();
   await setDoc(doc(VIDEOS, record.id), record);
 }
 
 export async function updateVideo(id: string, patch: VideoPatch): Promise<void> {
+  guardWrite();
   await updateDoc(doc(VIDEOS, id), { ...patch, updatedAt: new Date().toISOString() });
 }
 
 export async function deleteVideo(id: string): Promise<void> {
+  guardWrite();
   await deleteDoc(doc(VIDEOS, id));
 }
 
 export async function reviewVideo(id: string, state: ReviewState, note: string): Promise<void> {
+  guardWrite();
   const now = new Date().toISOString();
   await updateDoc(doc(VIDEOS, id), {
     review: {
@@ -137,11 +153,13 @@ export async function reviewVideo(id: string, state: ReviewState, note: string):
 }
 
 export async function openFinalCut(storagePath: string): Promise<void> {
+  if (!storagePath) throw new Error("Sample shorts do not have a video file.");
   const url = await getDownloadURL(ref(storage, storagePath));
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export async function createInspiration(editor: Person, url: string, note: string): Promise<void> {
+  guardWrite();
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const record: InspirationRecord = {
@@ -160,10 +178,12 @@ export async function createInspiration(editor: Person, url: string, note: strin
 }
 
 export async function updateInspiration(id: string, patch: InspirationPatch): Promise<void> {
+  guardWrite();
   await updateDoc(doc(INSPIRATIONS, id), { ...patch, updatedAt: new Date().toISOString() });
 }
 
 export async function deleteInspiration(id: string): Promise<void> {
+  guardWrite();
   await deleteDoc(doc(INSPIRATIONS, id));
 }
 

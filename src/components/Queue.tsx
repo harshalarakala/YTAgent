@@ -17,12 +17,11 @@ import { InspirationRecord, Person, ReviewState, Role, VideoRecord, YouTubePriva
 import { Field, GlassButton, InspirationBadge, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
 
 const Queue: React.FC = () => {
-  const { config, videos, inspirations, role, user } = useDashboard();
-  const email = user?.email?.toLowerCase() ?? "";
+  const { config, videos, inspirations, role, currentEditor } = useDashboard();
   const editors = useMemo(() => {
-    const active = activePeople(config.editors);
-    return role === "editor" ? active.filter((editor) => editor.email.toLowerCase() === email) : active;
-  }, [config.editors, email, role]);
+    if (role === "editor") return currentEditor ? [currentEditor] : [];
+    return activePeople(config.editors);
+  }, [config.editors, currentEditor, role]);
   const [editorId, setEditorId] = useState(editors[0]?.id ?? "");
 
   useEffect(() => {
