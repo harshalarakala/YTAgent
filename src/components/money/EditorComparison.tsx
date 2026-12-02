@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { formatMoney, formatViews } from "../../lib/format";
 import { earnedFor, lifetimeFor, MoneyReport, pacificMonth } from "../../lib/money";
+import { isUnclaimed, isUntracked } from "../../lib/stats";
 import { editorLabel } from "../../lib/stats";
 import { Person, VideoRecord } from "../../types";
 
@@ -36,20 +37,33 @@ export function EditorComparison({
       })
       .sort((a, b) => b.lifetime - a.lifetime);
 
-    const unclaimed = videos.filter((video) => !video.editorEmail);
-    if (!unclaimed.length) return ranked;
-    return [
-      ...ranked,
-      {
-        id: "unclaimed",
-        name: "Unclaimed",
-        lifetime: lifetimeFor(videos, "unclaimed"),
-        shorts: unclaimed.length,
-        views: unclaimed.reduce((sum, video) => sum + (video.views || 0), 0),
-        thisMonth: thisMonth ? earnedFor(thisMonth, "unclaimed") : 0,
-        lastMonth: lastMonth ? earnedFor(lastMonth, "unclaimed") : 0,
-      },
-    ];
+    const unclaimed = videos.filter(isUnclaimed);
+    const untracked = videos.filter(isUntracked);
+    const extra = [
+      unclaimed.length
+        ? {
+            id: "unclaimed",
+            name: "Unclaimed",
+            lifetime: lifetimeFor(videos, "unclaimed"),
+            shorts: unclaimed.length,
+            views: unclaimed.reduce((sum, video) => sum + (video.views || 0), 0),
+            thisMonth: thisMonth ? earnedFor(thisMonth, "unclaimed") : 0,
+            lastMonth: lastMonth ? earnedFor(lastMonth, "unclaimed") : 0,
+          }
+        : null,
+      untracked.length
+        ? {
+            id: "untracked",
+            name: "Untracked",
+            lifetime: lifetimeFor(videos, "untracked"),
+            shorts: untracked.length,
+            views: untracked.reduce((sum, video) => sum + (video.views || 0), 0),
+            thisMonth: thisMonth ? earnedFor(thisMonth, "untracked") : 0,
+            lastMonth: lastMonth ? earnedFor(lastMonth, "untracked") : 0,
+          }
+        : null,
+    ].filter((row): row is NonNullable<typeof row> => row !== null);
+    return [...ranked, ...extra];
   }, [report, roster, videos]);
 
   if (!oversee || roster.length < 2) return null;

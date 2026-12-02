@@ -42,8 +42,8 @@ const NavBar: React.FC = () => {
 
   const tabClass = (section: string) => {
     const active = state.currentSection === section;
-    return `w-full cursor-pointer rounded-md py-4 text-center lg:w-auto lg:px-4 lg:py-0 ${
-      active ? "text-base font-semibold text-gray-900" : "text-base font-medium text-gray-600 hover:text-gray-900"
+    return `w-full cursor-pointer rounded-full py-3 text-center lg:w-auto lg:px-3 lg:py-1.5 ${
+      active ? "bg-gray-900 text-base font-semibold text-white" : "text-base font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
     }`;
   };
 

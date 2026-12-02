@@ -191,6 +191,7 @@ async function importUnclaimed(
         editorId: "",
         editorEmail: "",
         editorName: "",
+        tracking: "active",
         inspirationId: null,
         inspirationUrl: null,
         title: (item.snippet?.title ?? "Untitled short").slice(0, 100),

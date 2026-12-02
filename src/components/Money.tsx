@@ -34,7 +34,7 @@ const Money: React.FC = () => {
   const [selected, setSelected] = useState<string | null>(null);
   const [editorFilter, setEditorFilter] = useState("all");
   const scope =
-    oversee && (editorFilter === "all" || editorFilter === "unclaimed" || roster.some((editor) => editor.id === editorFilter))
+    oversee && (editorFilter === "all" || editorFilter === "unclaimed" || editorFilter === "untracked" || roster.some((editor) => editor.id === editorFilter))
       ? editorFilter
       : "all";
   const monthList = useRef<HTMLUListElement>(null);
@@ -98,6 +98,7 @@ const Money: React.FC = () => {
             { id: "all", label: "All" },
             ...roster.map((editor) => ({ id: editor.id, label: editorLabel(editor, config.editors) })),
             { id: "unclaimed", label: "Unclaimed" },
+            { id: "untracked", label: "Untracked" },
           ]}
         />
       ) : null}
@@ -218,6 +219,7 @@ function linesForYear(
     return person ? editorLabel(person, configured) : fallback;
   };
   if (scope === "unclaimed") return [{ id: "unclaimed", name: "Unclaimed", cents: totals.unclaimedCents }];
+  if (scope === "untracked") return [{ id: "untracked", name: "Untracked", cents: totals.untrackedCents }];
   if (scope !== "all") {
     const found = totals.editors.find((editor) => editor.id === scope);
     return [{ id: scope, name: nameOf(scope, found?.name ?? "Editor"), cents: found?.cents ?? 0 }];
@@ -238,6 +240,7 @@ function linesForYear(
   for (const editor of totals.editors) add(editor.id, nameOf(editor.id, editor.name), editor.cents);
   lines.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
   if (totals.unclaimedCents) lines.push({ id: "unclaimed", name: "Unclaimed", cents: totals.unclaimedCents });
+  if (totals.untrackedCents) lines.push({ id: "untracked", name: "Untracked", cents: totals.untrackedCents });
   return lines;
 }
 
@@ -278,6 +281,12 @@ function MonthDetail({
           <li className="flex justify-between gap-3">
             <span className="text-gray-700">Unclaimed · {plural(month.unclaimedVideos, "short")}</span>
             <span className="font-semibold text-gray-900">{formatMoney(month.unclaimedCents)}</span>
+          </li>
+        ) : null}
+        {month.untrackedCents ? (
+          <li className="flex justify-between gap-3">
+            <span className="text-gray-700">Untracked · {plural(month.untrackedVideos, "short")}</span>
+            <span className="font-semibold text-gray-900">{formatMoney(month.untrackedCents)}</span>
           </li>
         ) : null}
         {oversee && month.gapCents ? (

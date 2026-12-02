@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews, plural } from "../lib/format";
-import { editorRoster, formatPace, isOpenLink, isWaitingToPost, needsChanges, paceForEditor, sumTotals, totalsForEditor } from "../lib/stats";
+import { editorRoster, formatPace, isOpenLink, isUnclaimed, isUntracked, isWaitingToPost, needsChanges, paceForEditor, sumTotals, totalsForEditor } from "../lib/stats";
 import { InspirationRecord, Person, VideoRecord } from "../types";
 import { PageIntro, StatCard } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
@@ -21,7 +21,8 @@ const Overview: React.FC = () => {
   const needsReview = waiting.filter((video) => video.review.state === "pending").length;
   const changesRequested = videos.filter(needsChanges).length;
   const openLinks = inspirations.filter(isOpenLink);
-  const unclaimed = videos.filter((video) => !video.editorEmail).length;
+  const unclaimed = videos.filter(isUnclaimed).length;
+  const untracked = videos.filter(isUntracked).length;
   const perDay = config.cadence.shortsPerEditorPerDay;
 
   return (
@@ -37,7 +38,7 @@ const Overview: React.FC = () => {
         <StatCard
           label="Views"
           value={formatViews(totals.views)}
-          detail={`${plural(totals.count, "short")}${unclaimed ? ` · ${plural(unclaimed, "unclaimed")}` : ""}`}
+          detail={`${plural(totals.count, "short")}${unclaimed ? ` · ${plural(unclaimed, "unclaimed")}` : ""}${untracked ? ` · ${plural(untracked, "untracked")}` : ""}`}
         />
         <StatCard
           label="Waiting to post"

@@ -700,3 +700,110 @@ The Money page already shows monthly YouTube earnings, the editor split, unclaim
     - [ ] The block is hidden for editors and hidden when the count is 0.
     - [ ] The titles match the video log. No money figure is added to this block.
   - **Deploy needs:** Pages only.
+
+- [ ] IDEA-015 (priority: P1, effort: S) Dashboard start date, then mark everything older as untracked in one step
+  - **Why:** Marking untracked one short at a time will not scale once the import is a few hundred shorts from before the dashboard. The owner already knows the day tracking started.
+  - **Spec:** Settings gets a date, "Tracking started". A button on Videos, visible to the owner, marks every short whose upload day is before that date as untracked and leaves newer unclaimed shorts alone. Sample mode blocks the write. The button states how many shorts it will change before it runs.
+  - **Acceptance criteria:**
+    - [ ] A short posted the day before the date becomes untracked. A short posted that day stays as it was.
+    - [ ] Shorts already assigned to an editor are skipped, and the confirmation says how many were skipped.
+    - [ ] Sample mode does not write.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-016 (priority: P1, effort: M) Select several shorts and assign them together
+  - **Why:** The grid is one short at a time. Cleaning up an import means the same assign or untracked click over and over.
+  - **Spec:** Owner can tick shorts on the Videos grid, then Assign, Mark untracked, or Leave unclaimed for the whole selection. The bar shows the count and a clear button. Editors do not get the ticks.
+  - **Acceptance criteria:**
+    - [ ] Three selected shorts assigned to one editor all show that editor after one click.
+    - [ ] Mark untracked on a selection clears each editor and leaves channel revenue in place.
+    - [ ] Leaving the tab clears the selection.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-017 (priority: P2, effort: S) Open the same short in YouTube Studio
+  - **Why:** The poster opens the public short. The owner often needs the Studio edit page for title, end screen, or comments.
+  - **Spec:** The details panel gets "Open in Studio" next to Watch, using `https://studio.youtube.com/video/{id}/edit`. Hidden when there is no video id.
+  - **Acceptance criteria:**
+    - [ ] A linked short shows both Watch and Open in Studio, each in a new tab.
+    - [ ] A cut that has not been posted shows neither.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-018 (priority: P2, effort: M) Mute-play a short when the pointer rests on its poster
+  - **Why:** Titles are not enough to tell two trivia shorts apart. A still poster is what we have today.
+  - **Spec:** On a fine pointer, resting on a poster for 400ms mounts a muted YouTube embed of that video id and removes it on leave. Touch devices keep the still image. No autoplay with sound.
+  - **Acceptance criteria:**
+    - [ ] Desktop hover plays muted. Leaving the card stops it.
+    - [ ] A phone-width viewport never mounts an embed.
+    - [ ] A short with no video id never tries to embed.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-019 (priority: P2, effort: S) One line on why a short is untracked or who used to own it
+  - **Why:** "Before the dashboard" is the default reason. Some shorts are untracked because a former editor made them, or because they were a test. That reason disappears once the editor field is cleared.
+  - **Spec:** `assignmentNote` string, max 140 characters, edited in the assignment card. Shown under the Untracked or Unclaimed label. Empty stays empty. Owner writes it. It does not change pace.
+  - **Acceptance criteria:**
+    - [ ] Saving a note shows it on the card and in the details panel.
+    - [ ] Clearing the note removes the line.
+    - [ ] Editors can read the note and cannot edit it.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-020 (priority: P1, effort: M) Split Money into before the dashboard and after
+  - **Why:** Lifetime total mixes shorts nobody was tracking with the work the editors do now. The owner wants both numbers, not a blend.
+  - **Spec:** Using the tracking-started date from IDEA-015, Money shows "Since tracking" and "Before tracking" next to Total earned. Before tracking is the untracked set. Since tracking is everything else. Months stay as they are.
+  - **Depends on:** IDEA-015 for the date. Until that date exists, "Before tracking" is the untracked set only.
+  - **Acceptance criteria:**
+    - [ ] The two figures add up to Total earned.
+    - [ ] Marking a short untracked moves its lifetime cents into Before tracking.
+    - [ ] An editor viewing Money does not see other editors' before-tracking split, only their own since-tracking total.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-021 (priority: P2, effort: S) Arrow keys move through the video grid, Enter opens YouTube
+  - **Why:** The month list already moves with the arrow keys. The video grid is click-only, which is slow when checking a page of shorts.
+  - **Spec:** When the grid is focused, Left and Right move the details selection, Enter opens the YouTube link of the selected short in a new tab. The search box keeps normal typing.
+  - **Acceptance criteria:**
+    - [ ] Arrow keys do not move the selection while the search field is focused.
+    - [ ] Enter on a short with no link does not navigate.
+    - [ ] The selected ring follows the key.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-022 (priority: P2, effort: S) Saved views: live only, no revenue yet, untracked
+  - **Why:** The editor tabs answer who. They do not answer "which live shorts still show $0" or "which are untracked and public".
+  - **Spec:** A second chip row on Videos: All, Live, No revenue yet, Untracked. It combines with the editor tab and the search. The choice is remembered in localStorage for this browser.
+  - **Acceptance criteria:**
+    - [ ] No revenue yet shows live or uploaded shorts whose revenueCents is 0.
+    - [ ] Refresh keeps the chip.
+    - [ ] Combining Unclaimed and No revenue yet shows the intersection.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-023 (priority: P2, effort: M) Put two shorts next to each other
+  - **Why:** The owner compares a new trivia short with an older one that did well, and today that means opening two YouTube tabs and guessing.
+  - **Spec:** From details, "Compare" pins that short. Picking a second short opens a panel with views, revenue, per 1,000 views, likes, and posted date for both. Clearing the pin closes it.
+  - **Acceptance criteria:**
+    - [ ] The panel uses the same cents and view counts as the cards.
+    - [ ] Compare is available to the owner and the partner, not to editors.
+    - [ ] Closing it forgets the pin.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-024 (priority: P2, effort: S) Say when a sync imported shorts from before tracking
+  - **Why:** The hourly sync can import an older short the next time YouTube lists it. It lands as unclaimed, which looks like new work.
+  - **Spec:** After a sync, if any imported short's publish day is before the tracking-started date, the toast names the count and points at the Untracked tab. It does not mark them automatically.
+  - **Depends on:** IDEA-015 for the date. Without a date, skip the toast.
+  - **Acceptance criteria:**
+    - [ ] An import dated after the start date does not add this sentence.
+    - [ ] An import dated before it says how many, and does not change their assignment.
+  - **Deploy needs:** Pages only. The sync already returns imported ids.
+
+- [ ] IDEA-025 (priority: P2, effort: M) Posters in the queue, not only in Videos
+  - **Why:** Review is still a text list. The same short is a poster two tabs away, so the partner approves from a title.
+  - **Spec:** Each queue card shows the 9:16 poster when a YouTube id exists, and the file name when it does not. Approve, changes, and claim stay on the card. The poster click opens YouTube the same way Videos does.
+  - **Acceptance criteria:**
+    - [ ] A posted short in the queue shows its poster and opens YouTube.
+    - [ ] A cut that is not posted yet shows the file name and does not pretend to have a link.
+  - **Deploy needs:** Pages only.
+
+- [ ] IDEA-026 (priority: P2, effort: S) A monthly revenue goal on Overview
+  - **Why:** Total earned is a lifetime number. The owner is steering toward a dollar amount this month and has to do that math on the Money tab.
+  - **Spec:** Settings gets an optional monthly goal in dollars. Overview shows this month's YouTube figure against that goal as a bar. Empty goal hides the bar. The goal is channel-wide, owner-edited, visible to the partner.
+  - **Acceptance criteria:**
+    - [ ] A $500 goal and $250 this month fills half the bar.
+    - [ ] Clearing the goal removes the bar.
+    - [ ] Editors do not see the goal.
+  - **Deploy needs:** Pages only.

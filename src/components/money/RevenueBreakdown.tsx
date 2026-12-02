@@ -4,8 +4,9 @@ import { MoneyScope } from "../../lib/money";
 import { VideoRecord } from "../../types";
 
 function inScope(video: VideoRecord, scope: MoneyScope): boolean {
-  if (scope === "unclaimed") return !video.editorEmail;
-  if (scope !== "all") return video.editorId === scope;
+  if (scope === "untracked") return video.tracking === "untracked";
+  if (scope === "unclaimed") return !video.editorEmail && video.tracking !== "untracked";
+  if (scope !== "all") return video.editorId === scope && video.tracking !== "untracked";
   return true;
 }
 

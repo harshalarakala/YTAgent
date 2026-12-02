@@ -368,6 +368,7 @@ export function buildVideoRecord(input: {
     contentType: videoContentType(input.file) ?? "video/mp4",
     sizeBytes: input.file.size,
     youtube: emptyYouTube(input.channelId),
+    tracking: "active",
     editorPayCents: null,
     createdAt: now,
     updatedAt: now,
@@ -426,7 +427,8 @@ function normalizeVideo(id: string, data: DocumentData): VideoRecord {
     id,
     editorId: stringOr(data.editorId, ""),
     editorEmail: stringOr(data.editorEmail, ""),
-    editorName: stringOr(data.editorName, "Editor"),
+    editorName: stringOr(data.editorName, ""),
+    tracking: data.tracking === "untracked" ? "untracked" : "active",
     inspirationId: data.inspirationId ? String(data.inspirationId) : null,
     inspirationUrl: data.inspirationUrl ? String(data.inspirationUrl) : null,
     title: stringOr(data.title, "Untitled short"),
@@ -648,13 +650,15 @@ function normalizeAdjustment(id: string, data: DocumentData): AdjustmentRecord {
   };
 }
 
-/** Gives an unclaimed short to an editor, or clears the editor when passed null. Reassigning keeps editorPayCents. */
-export async function assignVideoEditor(id: string, editor: Person | null): Promise<void> {
+/** Assigns a short to an editor, leaves it unclaimed, or marks it untracked. Untracked clears the editor. */
+export async function assignVideoEditor(id: string, editor: Person | null, tracking: "active" | "untracked" = "active"): Promise<void> {
   guardWrite();
+  const untracked = tracking === "untracked";
   await updateDoc(doc(VIDEOS, id), {
-    editorId: editor?.id ?? "",
-    editorEmail: editor ? editor.email.trim().toLowerCase() : "",
-    editorName: editor?.name ?? "",
+    editorId: untracked ? "" : editor?.id ?? "",
+    editorEmail: untracked ? "" : editor ? editor.email.trim().toLowerCase() : "",
+    editorName: untracked ? "" : editor?.name ?? "",
+    tracking: untracked ? "untracked" : "active",
     updatedAt: new Date().toISOString(),
   });
 }

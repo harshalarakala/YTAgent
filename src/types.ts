@@ -50,6 +50,9 @@ export type YouTubeLinkSource = "upload" | "manual" | "auto_match" | "import";
 
 export type RevenueSource = "manual" | "youtube";
 
+/** Active shorts belong to an editor or are waiting to be claimed. Untracked shorts predate this dashboard. */
+export type TrackingState = "active" | "untracked";
+
 export interface YouTubeMeta {
   videoId: string | null;
   url: string | null;
@@ -119,6 +122,8 @@ export interface VideoRecord {
   editorId: string;
   editorEmail: string;
   editorName: string;
+  /** Missing on older documents. Those stay active. */
+  tracking: TrackingState;
   inspirationId: string | null;
   inspirationUrl: string | null;
   title: string;

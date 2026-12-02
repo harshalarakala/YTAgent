@@ -81,6 +81,7 @@ service cloud.firestore {
             && request.resource.data.review == {'state': 'pending', 'note': '', 'reviewerEmail': null, 'reviewedAt': null})
         || (ytIsEditor()
             && resource.data.editorEmail == ''
+            && resource.data.get('tracking', 'active') != 'untracked'
             && onlyChanges(['editorId', 'editorEmail', 'editorName', 'updatedAt'])
             && request.resource.data.editorEmail == email());
       allow delete: if isOwner();

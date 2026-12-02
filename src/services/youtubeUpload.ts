@@ -38,7 +38,8 @@ export function shortsUrl(videoId: string): string {
 
 export function youtubeUrl(video: VideoRecord): string | null {
   if (video.youtube.url) return video.youtube.url;
-  return video.youtube.videoId ? shortsUrl(video.youtube.videoId) : null;
+  const fromId = video.youtube.videoId || (video.id.startsWith("yt_") ? video.id.slice(3) : "");
+  return fromId ? shortsUrl(fromId) : null;
 }
 
 export interface PostOptions {

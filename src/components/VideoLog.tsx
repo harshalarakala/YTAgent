@@ -14,7 +14,7 @@ import {
   parseCountInput,
   parseMoneyInput,
 } from "../lib/format";
-import { compareNewest, editorLabel, editorRoster, runningViewsByVideo } from "../lib/stats";
+import { assignmentLabel, compareNewest, editorLabel, editorRoster, isUnclaimed, isUntracked, runningViewsByVideo } from "../lib/stats";
 import { assignVideoEditor, deleteVideo, updateVideoFields } from "../services/dashboardService";
 import { linkedElsewhere, parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { Person, VideoRecord, VideoStatus } from "../types";
@@ -22,30 +22,53 @@ import { EmptyState, Field, GlassButton, PageIntro, ReviewBadge, STATUS_LABELS, 
 
 const STATUSES = Object.keys(STATUS_LABELS) as VideoStatus[];
 
+export const UNTRACKED_NOTE =
+  "Untracked is for shorts that were already on the channel before this dashboard. They still count toward the channel's views and revenue. They are not part of an editor's queue or daily pace, and nobody needs to claim them.";
+
 const VideoLog: React.FC = () => {
   const { config, videos, unclaimedVideos, role, currentEditor } = useDashboard();
   const [editorId, setEditorId] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const claimed = useMemo(() => videos.filter((video) => video.editorEmail), [videos]);
-  const unclaimed = role === "editor" ? unclaimedVideos : videos.filter((video) => !video.editorEmail);
-  const running = useMemo(() => runningViewsByVideo([...claimed, ...unclaimed]), [claimed, unclaimed]);
-  const ordered = useMemo(
-    () =>
-      (editorId === "unclaimed" ? unclaimed : claimed.filter((video) => editorId === "all" || video.editorId === editorId)).sort(compareNewest),
-    [claimed, editorId, unclaimed]
+  const [query, setQuery] = useState("");
+  const claimed = useMemo(() => videos.filter((video) => video.editorEmail && !isUntracked(video)), [videos]);
+  const unclaimed = useMemo(
+    () => (role === "editor" ? unclaimedVideos : videos).filter(isUnclaimed),
+    [role, unclaimedVideos, videos]
   );
+  const untracked = useMemo(() => videos.filter(isUntracked), [videos]);
+  const running = useMemo(() => runningViewsByVideo(videos), [videos]);
+  const needle = query.trim().toLowerCase();
+  const matches = (video: VideoRecord) =>
+    !needle || video.title.toLowerCase().includes(needle) || assignmentLabel(video).toLowerCase().includes(needle);
+  const ordered = useMemo(() => {
+    const source =
+      editorId === "unclaimed" ? unclaimed : editorId === "untracked" ? untracked : claimed.filter((video) => editorId === "all" || video.editorId === editorId);
+    return source
+      .filter((video) => !needle || video.title.toLowerCase().includes(needle) || assignmentLabel(video).toLowerCase().includes(needle))
+      .sort(compareNewest);
+  }, [claimed, editorId, needle, unclaimed, untracked]);
   const editors = useMemo(() => editorRoster(config.editors, claimed), [claimed, config.editors]);
 
   return (
     <div>
       <PageIntro
-        title="Video log"
+        title="Videos"
         body={
           role === "editor"
-            ? "Your shorts, plus any unclaimed ones on the channel you can claim."
-            : "Each short with its editor, views, and revenue. Unclaimed shorts can be claimed by the editor who made them, or assigned here."
+            ? "Click a short to open it on YouTube. Claim any unclaimed one you made."
+            : "Click a short to open it on YouTube. Assign who made it, or mark older ones as untracked."
         }
       />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search title"
+          aria-label="Search shorts"
+          className="field-input max-w-xs"
+        />
+        <p className="text-sm text-gray-500">{ordered.length} in this view</p>
+      </div>
       {canOversee(role) && (
         <Tabs
           value={editorId}
@@ -58,15 +81,17 @@ const VideoLog: React.FC = () => {
               count: claimed.filter((video) => video.editorId === editor.id).length,
             })),
             { id: "unclaimed", label: "Unclaimed", count: unclaimed.length },
+            { id: "untracked", label: "Untracked", count: untracked.length },
           ]}
         />
       )}
-      {role === "editor" && editorId === "all" && unclaimed.length > 0 ? (
+      {editorId === "untracked" ? <p className="mb-4 max-w-3xl text-sm text-gray-600">{UNTRACKED_NOTE}</p> : null}
+      {role === "editor" && editorId === "all" && unclaimed.filter(matches).length > 0 ? (
         <section className="mb-8">
           <h2 className="mb-1 text-xl font-extrabold text-gray-900">Unclaimed on {config.channel.name}</h2>
           <p className="mb-3 text-sm text-gray-600">Claim the ones you made. {currentEditor ? "" : "Your editor profile has no email yet, so claiming is off."}</p>
           <ShortGrid
-            videos={[...unclaimed].sort(compareNewest)}
+            videos={[...unclaimed].filter(matches).sort(compareNewest)}
             running={running}
             selectedId={selectedId}
             onSelect={setSelectedId}
@@ -75,7 +100,9 @@ const VideoLog: React.FC = () => {
         </section>
       ) : null}
       {ordered.length === 0 ? (
-        <EmptyState>No shorts yet. Final cuts show up here after an editor submits one.</EmptyState>
+        role === "editor" && editorId === "all" && unclaimed.some(matches) ? null : (
+          <EmptyState>{needle ? "No shorts match that search." : "No shorts in this view yet."}</EmptyState>
+        )
       ) : (
         <ShortGrid videos={ordered} running={running} selectedId={selectedId} onSelect={setSelectedId} canEdit={role === "owner"} />
       )}
@@ -87,12 +114,13 @@ function AssignEditor({ video }: { video: VideoRecord }) {
   const { config, role, currentEditor } = useDashboard();
   const { busy, run } = useAsyncAction();
   const editors = activePeople(config.editors);
-  const [editorId, setEditorId] = useState(editors[0]?.id ?? "");
+  const [editorId, setEditorId] = useState(video.editorId || editors[0]?.id || "");
   const chosen = editors.find((editor) => editor.id === editorId) ?? null;
 
-  const give = (editor: Person, key: string, success: string) => run(key, () => assignVideoEditor(video.id, editor), success);
+  const give = (editor: Person, key: string, success: string) => run(key, () => assignVideoEditor(video.id, editor, "active"), success);
 
   if (role === "editor") {
+    if (!isUnclaimed(video)) return null;
     return (
       <div className="mt-3">
         <GlassButton disabled={busy !== null || !currentEditor} onClick={() => currentEditor && give(currentEditor, "claim", "Claimed. It now counts toward you.")}>
@@ -103,17 +131,32 @@ function AssignEditor({ video }: { video: VideoRecord }) {
   }
   if (role !== "owner") return null;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      <select className="field-input w-auto" value={editorId} onChange={(event) => setEditorId(event.target.value)}>
-        {editors.map((editor) => (
-          <option key={editor.id} value={editor.id}>
-            {editor.name}
-          </option>
-        ))}
-      </select>
-      <GlassButton disabled={busy !== null || !chosen} onClick={() => chosen && give(chosen, "assign", `Assigned to ${chosen.name}`)}>
-        {busy === "assign" ? "Assigning" : "Assign"}
-      </GlassButton>
+    <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+      <p className="text-sm font-semibold text-gray-900">Assignment</p>
+      <p className="mt-1 text-sm text-gray-600">{UNTRACKED_NOTE}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <select className="field-input w-auto" value={editorId} onChange={(event) => setEditorId(event.target.value)} aria-label="Editor">
+          {editors.map((editor) => (
+            <option key={editor.id} value={editor.id}>
+              {editor.name}
+            </option>
+          ))}
+        </select>
+        <GlassButton disabled={busy !== null || !chosen} onClick={() => chosen && give(chosen, "assign", `Assigned to ${chosen.name}`)}>
+          {busy === "assign" ? "Assigning" : "Assign"}
+        </GlassButton>
+        <GlassButton
+          disabled={busy !== null || isUntracked(video)}
+          onClick={() => run("untracked", () => assignVideoEditor(video.id, null, "untracked"), "Marked untracked. It stays in the channel totals and leaves the daily pace.")}
+        >
+          {busy === "untracked" ? "Saving" : "Mark untracked"}
+        </GlassButton>
+        {video.editorEmail || isUntracked(video) ? (
+          <GlassButton disabled={busy !== null} onClick={() => run("clear", () => assignVideoEditor(video.id, null, "active"), "Left unclaimed.")}>
+            {busy === "clear" ? "Saving" : "Leave unclaimed"}
+          </GlassButton>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -152,43 +195,60 @@ function posterSources(videoId: string | null): string[] {
 }
 
 function ShortCard({ video, selected, onSelect }: { video: VideoRecord; selected: boolean; onSelect: () => void }) {
-  const sources = posterSources(video.youtube.videoId);
+  const sources = posterSources(video.youtube.videoId || (video.id.startsWith("yt_") ? video.id.slice(3) : null));
   const [source, setSource] = useState(0);
   const src = sources[source];
-
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={`relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-gray-900 text-left shadow-sm ring-2 ring-offset-2 ${selected ? "ring-gray-900" : "ring-transparent"}`}
-    >
+  const link = youtubeUrl(video);
+  const face = (
+    <>
       {src ? (
-        <img
-          src={src}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover"
-          onError={() => setSource((current) => current + 1)}
-        />
+        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" onError={() => setSource((current) => current + 1)} />
       ) : (
         <span className="absolute inset-0 bg-gradient-to-b from-gray-600 to-gray-900" />
       )}
+      <span className="absolute inset-0 bg-black/0 transition group-hover:bg-black/20" />
+      <span className="pointer-events-none absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-900 opacity-0 shadow-lg transition group-hover:opacity-100">
+        <span className="ml-0.5 text-lg leading-none">▶</span>
+      </span>
       <span className="absolute inset-x-0 top-0 flex flex-wrap gap-1 p-2">
         <StatusBadge status={video.status} />
+        {isUntracked(video) ? <span className="inline-flex rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-gray-900">Untracked</span> : null}
         {video.youtube.privacyStatus && video.youtube.privacyStatus !== "public" ? (
           <span className="inline-flex rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">{video.youtube.privacyStatus}</span>
         ) : null}
       </span>
-      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3 text-white">
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3 text-white">
         <span className="line-clamp-2 block text-sm font-bold leading-snug">{video.title}</span>
         <span className="mt-1 block text-xs font-semibold">
           {formatViews(video.views)} views · {formatMoney(video.revenueCents)}
         </span>
         <span className="mt-0.5 block truncate text-xs text-white/75">
-          {video.editorName || "Unclaimed"} · {formatDate(video.uploadDate || video.submittedAt)}
+          {assignmentLabel(video)} · {formatDate(video.uploadDate || video.submittedAt)}
         </span>
       </span>
-    </button>
+    </>
+  );
+
+  return (
+    <div className={`group relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-gray-900 shadow-sm ring-2 ring-offset-2 ${selected ? "ring-gray-900" : "ring-transparent"}`}>
+      {link ? (
+        <a href={link} target="_blank" rel="noreferrer" className="absolute inset-0 block" aria-label={`Open ${video.title} on YouTube`}>
+          {face}
+        </a>
+      ) : (
+        <button type="button" onClick={onSelect} className="absolute inset-0 block text-left" aria-label={`Details for ${video.title}`}>
+          {face}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        className="absolute bottom-3 right-3 z-10 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-gray-900 shadow"
+      >
+        {selected ? "Close" : "Details"}
+      </button>
+    </div>
   );
 }
 
@@ -215,8 +275,9 @@ function ShortDetail({
             <ReviewBadge state={video.review.state} />
           </div>
           <p className="mt-1 text-sm text-gray-600">
-            {video.editorName || "Unclaimed"} · {formatDate(video.uploadDate || video.submittedAt)} · running {formatViews(runningViews)}
+            {assignmentLabel(video)} · {formatDate(video.uploadDate || video.submittedAt)} · running {formatViews(runningViews)}
           </p>
+          {isUntracked(video) ? <p className="mt-2 max-w-2xl text-sm text-gray-600">{UNTRACKED_NOTE}</p> : null}
           <p className="mt-1 text-xs text-gray-500">
             {video.youtube.syncedAt
               ? `${formatViews(video.youtube.likes)} likes · ${formatViews(video.youtube.comments)} comments · synced ${formatDateTime(video.youtube.syncedAt)} · `
@@ -236,7 +297,7 @@ function ShortDetail({
         </div>
       </div>
       {video.youtube.uploadError && video.youtube.videoId ? <p className="mt-3 text-xs text-red-700">{video.youtube.uploadError}</p> : null}
-      {!video.editorEmail ? <AssignEditor video={video} /> : null}
+      <AssignEditor video={video} />
       {canEdit && (
         <div className="mt-4">
           <GlassButton onClick={() => setOpen((value) => !value)}>{open ? "Close edit" : "Edit"}</GlassButton>

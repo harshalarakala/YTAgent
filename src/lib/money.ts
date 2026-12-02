@@ -66,6 +66,8 @@ export interface MonthReport {
   editors: EditorSlice[];
   unclaimedCents: number;
   unclaimedVideos: number;
+  untrackedCents: number;
+  untrackedVideos: number;
   trackedCents: number;
   /** Channel total minus the shorts in the log. Null when YouTube gave no channel total. */
   gapCents: number | null;
@@ -101,6 +103,8 @@ export function buildMoney(videos: VideoRecord[], finance: ChannelFinance | null
       editors: [],
       unclaimedCents: 0,
       unclaimedVideos: 0,
+      untrackedCents: 0,
+      untrackedVideos: 0,
       trackedCents: 0,
       gapCents: null,
       manualPostedCents: 0,
@@ -122,13 +126,19 @@ export function buildMoney(videos: VideoRecord[], finance: ChannelFinance | null
       if (!cents) continue;
       const row = bucket(month);
       row.trackedCents += cents;
+      const untracked = video.tracking === "untracked";
       row.shorts.push({
         id: video.id,
         title: video.title,
-        editorName: video.editorName || "Unclaimed",
-        editorId: video.editorEmail ? video.editorId : "",
+        editorName: untracked ? "Untracked" : video.editorName || "Unclaimed",
+        editorId: untracked ? "untracked" : video.editorEmail ? video.editorId : "",
         cents,
       });
+      if (untracked) {
+        row.untrackedCents += cents;
+        row.untrackedVideos += 1;
+        continue;
+      }
       if (!video.editorEmail) {
         row.unclaimedCents += cents;
         row.unclaimedVideos += 1;
@@ -185,8 +195,9 @@ function previousMonthKey(month: string): string | null {
 /** Same number as the main page's "Money earned": every short's lifetime amount, including hand-entered. */
 export function lifetimeFor(videos: VideoRecord[], scope: MoneyScope): number {
   return videos.reduce((sum, video) => {
-    if (scope === "unclaimed") return video.editorEmail ? sum : sum + video.revenueCents;
-    if (scope !== "all" && video.editorId !== scope) return sum;
+    if (scope === "untracked") return video.tracking === "untracked" ? sum + (video.revenueCents || 0) : sum;
+    if (scope === "unclaimed") return video.editorEmail || video.tracking === "untracked" ? sum : sum + video.revenueCents;
+    if (scope !== "all" && (video.editorId !== scope || video.tracking === "untracked")) return sum;
     return sum + (video.revenueCents || 0);
   }, 0);
 }
@@ -195,6 +206,7 @@ export function lifetimeFor(videos: VideoRecord[], scope: MoneyScope): number {
 export function earnedFor(month: MonthReport, scope: MoneyScope): number {
   if (scope === "all") return month.channelCents ?? month.trackedCents;
   if (scope === "unclaimed") return month.unclaimedCents;
+  if (scope === "untracked") return month.untrackedCents;
   return month.editors.find((editor) => editor.id === scope)?.cents ?? 0;
 }
 
@@ -223,6 +235,7 @@ export function formatMonthChange(delta: MonthDelta): string {
 export function shortsFor(month: MonthReport, scope: MoneyScope): EarningShort[] {
   if (scope === "all") return month.shorts;
   if (scope === "unclaimed") return month.shorts.filter((short) => short.editorId === "");
+  if (scope === "untracked") return month.shorts.filter((short) => short.editorId === "untracked");
   return month.shorts.filter((short) => short.editorId === scope);
 }
 
@@ -230,12 +243,16 @@ export function shortsFor(month: MonthReport, scope: MoneyScope): EarningShort[]
  * Each editor's cents in `year` (a Pacific YYYY). Editors who only earned in other years are included at 0.
  * Unclaimed is separate so it is not treated as an editor.
  */
-export function yearTotals(report: MoneyReport, year: string): { editors: YearLine[]; unclaimedCents: number } {
+export function yearTotals(report: MoneyReport, year: string): { editors: YearLine[]; unclaimedCents: number; untrackedCents: number } {
   const editors = new Map<string, YearLine>();
   let unclaimedCents = 0;
+  let untrackedCents = 0;
   for (const month of report.months) {
     const inYear = month.month.slice(0, 4) === year;
-    if (inYear) unclaimedCents += month.unclaimedCents;
+    if (inYear) {
+      unclaimedCents += month.unclaimedCents;
+      untrackedCents += month.untrackedCents;
+    }
     for (const editor of month.editors) {
       const existing = editors.get(editor.id);
       if (existing) {
@@ -248,6 +265,7 @@ export function yearTotals(report: MoneyReport, year: string): { editors: YearLi
   return {
     editors: Array.from(editors.values()).sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name)),
     unclaimedCents,
+    untrackedCents,
   };
 }
 
@@ -286,6 +304,7 @@ export function moneyCsv(report: MoneyReport, lifetimeCents?: number): string {
     lines.push(row("Channel", month.channelCents ?? month.trackedCents, month.shorts.length));
     for (const editor of month.editors) lines.push(row(editor.name.replace(/,/g, " "), editor.cents, editor.videos));
     if (month.unclaimedCents) lines.push(row("Unclaimed", month.unclaimedCents, month.unclaimedVideos));
+    if (month.untrackedCents) lines.push(row("Untracked", month.untrackedCents, month.untrackedVideos));
   }
   const lifetime = lifetimeCents ?? report.trackedLifetimeCents + report.manualLifetimeCents;
   lines.push(["", "Lifetime total", usd(lifetime), "", "", "", "", ""].join(","));

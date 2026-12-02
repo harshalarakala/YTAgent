@@ -23,12 +23,14 @@ const SORT_COPY: Record<SortKey, { name: string; asc: string; desc: string }> = 
 };
 
 function inScope(video: VideoRecord, scope: MoneyScope): boolean {
-  if (scope === "unclaimed") return !video.editorEmail;
-  if (scope !== "all") return video.editorId === scope;
+  if (scope === "untracked") return video.tracking === "untracked";
+  if (scope === "unclaimed") return !video.editorEmail && video.tracking !== "untracked";
+  if (scope !== "all") return video.editorId === scope && video.tracking !== "untracked";
   return true;
 }
 
 function editorOf(video: VideoRecord): string {
+  if (video.tracking === "untracked") return "Untracked";
   if (!video.editorEmail) return "Unclaimed";
   return video.editorName || "Editor";
 }

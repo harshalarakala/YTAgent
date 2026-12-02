@@ -22,6 +22,20 @@ export function editorRoster(configured: Person[], records: EditorOwned[]): Pers
   return roster;
 }
 
+export function isUntracked(video: Pick<VideoRecord, "tracking">): boolean {
+  return video.tracking === "untracked";
+}
+
+export function isUnclaimed(video: Pick<VideoRecord, "editorEmail" | "tracking">): boolean {
+  return video.editorEmail.trim().length === 0 && !isUntracked(video);
+}
+
+export function assignmentLabel(video: Pick<VideoRecord, "editorEmail" | "editorName" | "tracking">): string {
+  if (isUntracked(video)) return "Untracked";
+  if (!video.editorEmail.trim()) return "Unclaimed";
+  return video.editorName || "Editor";
+}
+
 export function editorLabel(editor: Person, configured: Person[]): string {
   if (editor.active) return editor.name;
   return configured.some((person) => person.id === editor.id) ? `${editor.name} (inactive)` : `${editor.name} (removed)`;
