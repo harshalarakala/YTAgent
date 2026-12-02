@@ -1,4 +1,4 @@
-import { QueryDocumentSnapshot } from "firebase-admin/firestore";
+import { DocumentSnapshot, QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
@@ -6,12 +6,14 @@ import { assertConnected } from "./oauth";
 import { ConnectedClients, connectedClients, disconnectIfRevoked } from "./youtubeClient";
 import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS, verifiedEmail } from "./shared";
 
-const RECENT_UPLOADS_TO_SCAN = 150;
+const RECENT_UPLOADS_TO_SCAN = 500;
+const MAX_SHORT_SECONDS = 180;
 const STALE_UPLOAD_MS = 20 * 60 * 1000;
 const REVENUE_LAG_MS = 3 * 24 * 60 * 60 * 1000;
 
 export interface SyncSummary {
   linked: number;
+  imported: number;
   updated: number;
   missing: number;
   revenueUpdated: number;
@@ -62,15 +64,26 @@ function uploadInFlight(doc: QueryDocumentSnapshot): boolean {
   return Number.isFinite(startedAt) && Date.now() - startedAt < STALE_UPLOAD_MS;
 }
 
-async function linkManualPosts(clients: ConnectedClients, docs: QueryDocumentSnapshot[], writer: FirebaseFirestore.BulkWriter): Promise<Map<string, string>> {
+function durationSeconds(value: string | null | undefined): number | null {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(value ?? "");
+  if (!match) return null;
+  return Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
+}
+
+async function linkManualPosts(
+  clients: ConnectedClients,
+  docs: QueryDocumentSnapshot[],
+  uploads: { videoId: string; title: string; publishedAt: string | null }[],
+  writer: FirebaseFirestore.BulkWriter
+): Promise<Map<string, string>> {
   const linked = new Map<string, string>();
   const takenIds = new Set(docs.map((doc) => doc.get("youtube.videoId")).filter(Boolean));
   const unlinked = docs.filter((doc) => !doc.get("youtube.videoId") && !uploadInFlight(doc) && doc.get("storagePath"));
   if (!unlinked.length) return linked;
 
-  const uploads = (await recentUploads(clients)).filter((item) => !takenIds.has(item.videoId));
-  const uploadsByTitle = new Map<string, typeof uploads>();
-  for (const item of uploads) {
+  const available = uploads.filter((item) => !takenIds.has(item.videoId));
+  const uploadsByTitle = new Map<string, typeof available>();
+  for (const item of available) {
     const key = normalizeTitle(item.title);
     if (key) uploadsByTitle.set(key, [...(uploadsByTitle.get(key) ?? []), item]);
   }
@@ -103,8 +116,85 @@ async function linkManualPosts(clients: ConnectedClients, docs: QueryDocumentSna
   return linked;
 }
 
+/** Creates an unclaimed record for every recent Short that isn't in the dashboard yet. */
+async function importUnclaimed(
+  clients: ConnectedClients,
+  docs: QueryDocumentSnapshot[],
+  uploads: { videoId: string; title: string; publishedAt: string | null }[],
+  alreadyLinked: Set<string>
+): Promise<string[]> {
+  const taken = new Set<string>(alreadyLinked);
+  for (const doc of docs) {
+    const videoId = doc.get("youtube.videoId");
+    if (typeof videoId === "string" && videoId) taken.add(videoId);
+  }
+  const fresh = uploads.filter((item) => !taken.has(item.videoId));
+  const imported: string[] = [];
+  const now = new Date().toISOString();
+
+  for (const batch of chunk(fresh, 50)) {
+    const response = await clients.youtube.videos.list({
+      part: ["snippet", "contentDetails", "status", "statistics"],
+      id: batch.map((item) => item.videoId),
+      maxResults: 50,
+    });
+    const writer = db.bulkWriter();
+    for (const item of response.data.items ?? []) {
+      const videoId = item.id;
+      const seconds = durationSeconds(item.contentDetails?.duration);
+      if (!videoId || taken.has(videoId) || seconds === null || seconds <= 0 || seconds > MAX_SHORT_SECONDS) continue;
+      if (item.snippet?.channelId && clients.channelId && item.snippet.channelId !== clients.channelId) continue;
+      taken.add(videoId);
+      const publishedAt = item.snippet?.publishedAt ?? null;
+      const privacy = item.status?.privacyStatus ?? null;
+      writer.create(VIDEOS.doc(`yt_${videoId}`), {
+        id: `yt_${videoId}`,
+        editorId: "",
+        editorEmail: "",
+        editorName: "",
+        inspirationId: null,
+        inspirationUrl: null,
+        title: (item.snippet?.title ?? "Untitled short").slice(0, 100),
+        uploadDate: publishedAt,
+        submittedAt: publishedAt ?? now,
+        views: Number(item.statistics?.viewCount ?? 0),
+        revenueCents: 0,
+        revenueSource: "youtube",
+        status: privacy === "public" ? "live" : "uploaded",
+        review: { state: "approved", note: "", reviewerEmail: null, reviewedAt: null },
+        fileName: "",
+        storagePath: "",
+        contentType: "",
+        sizeBytes: 0,
+        youtube: {
+          videoId,
+          url: shortsUrl(videoId),
+          channelId: clients.channelId,
+          title: item.snippet?.title ?? null,
+          description: null,
+          privacyStatus: privacy,
+          publishAt: null,
+          publishedAt,
+          uploadState: "uploaded",
+          uploadError: null,
+          queuedAt: null,
+          linkedBy: "import",
+          likes: Number(item.statistics?.likeCount ?? 0),
+          comments: Number(item.statistics?.commentCount ?? 0),
+          syncedAt: now,
+        },
+        createdAt: now,
+        updatedAt: now,
+      });
+      imported.push(videoId);
+    }
+    await writer.close();
+  }
+  return imported;
+}
+
 /** The Analytics revenue for a video, or null when writing it would wipe a value YouTube hasn't caught up to yet. */
-function revenueToWrite(doc: QueryDocumentSnapshot, youtubeCents: number, publishedAt: string | null): number | null {
+function revenueToWrite(doc: DocumentSnapshot, youtubeCents: number, publishedAt: string | null): number | null {
   const currentCents = Number(doc.get("revenueCents")) || 0;
   const manual = doc.get("revenueSource") !== "youtube";
   if (!manual && youtubeCents === currentCents) return null;
@@ -116,7 +206,7 @@ function revenueToWrite(doc: QueryDocumentSnapshot, youtubeCents: number, publis
 
 async function syncRevenue(
   clients: ConnectedClients,
-  byVideoId: Map<string, QueryDocumentSnapshot>,
+  byVideoId: Map<string, DocumentSnapshot>,
   publishedAtById: Map<string, string | null>,
   earliest: Date,
   writer: FirebaseFirestore.BulkWriter
@@ -157,19 +247,22 @@ async function syncRevenue(
 
 export async function syncYouTube(): Promise<SyncSummary> {
   const clients = assertConnected(await connectedClients());
-  const summary: SyncSummary = { linked: 0, updated: 0, missing: 0, revenueUpdated: 0, revenueNote: null };
+  const summary: SyncSummary = { linked: 0, imported: 0, updated: 0, missing: 0, revenueUpdated: 0, revenueNote: null };
   const startedAt = new Date().toISOString();
 
   try {
     const docs = (await VIDEOS.get()).docs;
+    const uploads = await recentUploads(clients);
     const linkWriter = db.bulkWriter();
-    const linked = await linkManualPosts(clients, docs, linkWriter);
+    const linked = await linkManualPosts(clients, docs, uploads, linkWriter);
     await linkWriter.close();
     summary.linked = linked.size;
+    const imported = await importUnclaimed(clients, docs, uploads, new Set(linked.values()));
+    summary.imported = imported.length;
 
     const writer = db.bulkWriter();
     const now = new Date().toISOString();
-    const byVideoId = new Map<string, QueryDocumentSnapshot>();
+    const byVideoId = new Map<string, DocumentSnapshot>();
     for (const doc of docs) {
       const videoId = linked.get(doc.id) ?? doc.get("youtube.videoId");
       if (typeof videoId !== "string" || !videoId) continue;
@@ -179,6 +272,13 @@ export async function syncYouTube(): Promise<SyncSummary> {
         continue;
       }
       byVideoId.set(videoId, doc);
+    }
+    for (const batch of chunk(imported, 100)) {
+      const fresh = await db.getAll(...batch.map((videoId) => VIDEOS.doc(`yt_${videoId}`)));
+      for (const doc of fresh) {
+        const videoId = doc.get("youtube.videoId");
+        if (doc.exists && typeof videoId === "string") byVideoId.set(videoId, doc);
+      }
     }
 
     let earliest = new Date();
@@ -273,7 +373,7 @@ export const ytagentSyncYouTubeNow = onCall({ region: REGION, secrets: SECRETS, 
 });
 
 export const ytagentScheduledYouTubeSync = onSchedule(
-  { schedule: "every 3 hours", timeZone: "America/Los_Angeles", region: REGION, secrets: SECRETS, timeoutSeconds: 300 },
+  { schedule: "every 60 minutes", timeZone: "America/Los_Angeles", region: REGION, secrets: SECRETS, timeoutSeconds: 300 },
   async () => {
     if (!(await connectedClients())) return;
     await syncYouTube();

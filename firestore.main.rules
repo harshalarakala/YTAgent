@@ -62,7 +62,7 @@ service cloud.firestore {
     }
     match /ytagent_videos/{videoId} {
       allow read: if ytCanOversee()
-        || (ytIsEditor() && resource.data.editorEmail == email());
+        || (ytIsEditor() && (resource.data.editorEmail == email() || resource.data.editorEmail == ''));
       allow create: if isOwner()
         || (ytIsEditor()
             && request.resource.data.editorEmail == email()
@@ -77,7 +77,11 @@ service cloud.firestore {
             && onlyChanges(['storagePath', 'fileName', 'sizeBytes', 'contentType', 'submittedAt', 'status', 'review', 'updatedAt'])
             && request.resource.data.storagePath.matches('ytagent/final-cuts/' + request.auth.uid + '/' + videoId + '/.+')
             && request.resource.data.status == 'submitted'
-            && request.resource.data.review == {'state': 'pending', 'note': '', 'reviewerEmail': null, 'reviewedAt': null});
+            && request.resource.data.review == {'state': 'pending', 'note': '', 'reviewerEmail': null, 'reviewedAt': null})
+        || (ytIsEditor()
+            && resource.data.editorEmail == ''
+            && onlyChanges(['editorId', 'editorEmail', 'editorName', 'updatedAt'])
+            && request.resource.data.editorEmail == email());
       allow delete: if isOwner();
     }
     match /ytagent_inspirations/{inspirationId} {

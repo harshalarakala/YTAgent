@@ -1,8 +1,12 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "react-toastify";
 import { User } from "firebase/auth";
 import { activePeople, canOversee, DEFAULT_CONFIG, normalizeEmail } from "../config/defaults";
 import { useAuth } from "../hooks/useAuth";
+import { errorMessage } from "../lib/actions";
+import { plural } from "../lib/format";
 import { refreshMyAccess } from "../services/authService";
+import { syncYouTubeNow } from "../services/youtubeUpload";
 import { buildSampleData, sampleYouTubeStatus } from "../lib/sampleData";
 import {
   saveDashboardConfig,
@@ -10,6 +14,7 @@ import {
   setSampleMode,
   subscribeConfig,
   subscribeInspirations,
+  subscribeUnclaimedVideos,
   subscribeVideos,
   subscribeYouTubeStatus,
 } from "../services/dashboardService";
@@ -29,6 +34,7 @@ interface DashboardContextValue {
   config: DashboardConfig;
   configStatus: ConfigStatus;
   videos: VideoRecord[];
+  unclaimedVideos: VideoRecord[];
   inspirations: InspirationRecord[];
   youtubeStatus: YouTubeConnectionStatus | null;
   loading: boolean;
@@ -59,6 +65,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [config, setConfig] = useState<DashboardConfig>(DEFAULT_CONFIG);
   const [configStatus, setConfigStatus] = useState<ConfigStatus>("loading");
   const [liveVideos, setLiveVideos] = useState<VideoRecord[]>([]);
+  const [unclaimedLive, setUnclaimedLive] = useState<VideoRecord[]>([]);
   const [liveInspirations, setLiveInspirations] = useState<InspirationRecord[]>([]);
   const [videosReady, setVideosReady] = useState(false);
   const [inspirationsReady, setInspirationsReady] = useState(false);
@@ -165,8 +172,30 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [actualRole, configStatus, email, useSample]);
 
   useEffect(() => {
+    setUnclaimedLive([]);
+    if (useSample || actualRole !== "editor" || configStatus !== "ready") return undefined;
+    return subscribeUnclaimedVideos(setUnclaimedLive, () => setUnclaimedLive([]));
+  }, [actualRole, configStatus, useSample]);
+
+  useEffect(() => {
     if (configStatus === "ready" && actualRole !== "none") refreshMyAccess();
   }, [actualRole, configStatus, email]);
+
+  const autoSyncing = useRef(false);
+  useEffect(() => {
+    if (autoSyncing.current || useSample || !canOversee(actualRole) || liveYouTubeStatus?.connected !== true) return;
+    const last = liveYouTubeStatus.lastSyncAt ? Date.parse(liveYouTubeStatus.lastSyncAt) : 0;
+    if (last && Date.now() - last < 15 * 60 * 1000) return;
+    autoSyncing.current = true;
+    syncYouTubeNow()
+      .then((summary) => {
+        if (summary.imported) toast.success(`Imported ${plural(summary.imported, "short")} from YouTube. Assign them under Videos.`);
+      })
+      .catch((error) => toast.error(errorMessage(error, "YouTube sync failed.")))
+      .finally(() => {
+        autoSyncing.current = false;
+      });
+  }, [actualRole, liveYouTubeStatus?.connected, liveYouTubeStatus?.lastSyncAt, useSample]);
 
   useEffect(() => {
     setLiveYouTubeStatus(null);
@@ -183,8 +212,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     viewedEditor ?? (actualRole === "editor" ? editors.find((editor) => normalizeEmail(editor.email) === email) ?? null : null);
 
   const sample = useMemo(() => (useSample ? buildSampleData(config) : null), [config, useSample]);
-  const allVideos = sample ? sample.videos : liveVideos;
+  const allVideos = useMemo(
+    () => (sample ? sample.videos : actualRole === "editor" ? [...liveVideos, ...unclaimedLive] : liveVideos),
+    [actualRole, liveVideos, sample, unclaimedLive]
+  );
   const allInspirations = sample ? sample.inspirations : liveInspirations;
+  const unclaimedVideos = useMemo(() => allVideos.filter((video) => !video.editorEmail), [allVideos]);
   const videos = useMemo(
     () => (role === "editor" ? allVideos.filter((video) => video.editorId === currentEditor?.id) : allVideos),
     [allVideos, currentEditor?.id, role]
@@ -228,6 +261,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     config,
     configStatus: useSample ? "ready" : configStatus,
     videos,
+    unclaimedVideos,
     inspirations,
     youtubeStatus: useSample ? sampleYouTubeStatus(config) : liveYouTubeStatus,
     loading: loadingSteps.some((step) => !step.done),

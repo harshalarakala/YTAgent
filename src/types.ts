@@ -40,7 +40,7 @@ export interface DashboardConfig {
   managementPartnerEmails: string[];
 }
 
-export type YouTubeLinkSource = "upload" | "manual" | "auto_match";
+export type YouTubeLinkSource = "upload" | "manual" | "auto_match" | "import";
 
 export type RevenueSource = "manual" | "youtube";
 
@@ -65,6 +65,7 @@ export interface YouTubeMeta {
 
 export interface YouTubeSyncSummary {
   linked: number;
+  imported: number;
   updated: number;
   missing: number;
   revenueUpdated: number;

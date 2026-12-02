@@ -84,7 +84,7 @@ export function sampleYouTubeStatus(config: DashboardConfig): YouTubeConnectionS
     canUpload: true,
     canReadRevenue: true,
     lastSyncAt: daysAgo(0, 12),
-    lastSyncSummary: { linked: 0, updated: synced, missing: 0, revenueUpdated: synced, revenueNote: null },
+    lastSyncSummary: { linked: 0, imported: 1, updated: synced, missing: 0, revenueUpdated: synced, revenueNote: null },
     lastError: null,
     revenueNote: null,
   };
@@ -92,8 +92,12 @@ export function sampleYouTubeStatus(config: DashboardConfig): YouTubeConnectionS
 
 export function buildSampleData(config: DashboardConfig): { videos: VideoRecord[]; inspirations: InspirationRecord[] } {
   const editors = activePeople(config.editors);
+  const claimed = editors.flatMap((editor, offset) => [0, 1, 2].map((index) => sampleVideo(editor, index, offset, config)));
+  const unclaimed = editors[0]
+    ? [{ ...sampleVideo(editors[0], 1, 9, config), id: "sample-unclaimed", editorId: "", editorEmail: "", editorName: "", title: "Unclaimed short" }]
+    : [];
   return {
-    videos: editors.flatMap((editor, offset) => [0, 1, 2].map((index) => sampleVideo(editor, index, offset, config))),
+    videos: [...claimed, ...unclaimed],
     inspirations: editors.flatMap((editor, offset) => [0, 1].map((index) => sampleLink(editor, index, offset))),
   };
 }

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { toast } from "react-toastify";
-import { canOversee } from "../config/defaults";
+import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import {
@@ -15,43 +15,62 @@ import {
   parseMoneyInput,
 } from "../lib/format";
 import { compareNewest, editorLabel, editorRoster, runningViewsByVideo } from "../lib/stats";
-import { deleteVideo, updateVideoFields } from "../services/dashboardService";
+import { assignVideoEditor, deleteVideo, updateVideoFields } from "../services/dashboardService";
 import { linkedElsewhere, parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
-import { VideoRecord, VideoStatus } from "../types";
+import { Person, VideoRecord, VideoStatus } from "../types";
 import { EmptyState, Field, GlassButton, PageIntro, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs } from "./ui";
 
 const STATUSES = Object.keys(STATUS_LABELS) as VideoStatus[];
 
 const VideoLog: React.FC = () => {
-  const { config, videos, role } = useDashboard();
+  const { config, videos, unclaimedVideos, role, currentEditor } = useDashboard();
   const [editorId, setEditorId] = useState("all");
-  const running = useMemo(() => runningViewsByVideo(videos), [videos]);
+  const claimed = useMemo(() => videos.filter((video) => video.editorEmail), [videos]);
+  const unclaimed = role === "editor" ? unclaimedVideos : videos.filter((video) => !video.editorEmail);
+  const running = useMemo(() => runningViewsByVideo([...claimed, ...unclaimed]), [claimed, unclaimed]);
   const ordered = useMemo(
-    () => videos.filter((video) => editorId === "all" || video.editorId === editorId).sort(compareNewest),
-    [editorId, videos]
+    () =>
+      (editorId === "unclaimed" ? unclaimed : claimed.filter((video) => editorId === "all" || video.editorId === editorId)).sort(compareNewest),
+    [claimed, editorId, unclaimed]
   );
-  const editors = useMemo(() => editorRoster(config.editors, videos), [config.editors, videos]);
+  const editors = useMemo(() => editorRoster(config.editors, claimed), [claimed, config.editors]);
 
   return (
     <div>
       <PageIntro
         title="Video log"
-        body="Each short with its editor, views, and revenue. Running views are that editor's total through the short, oldest first."
+        body={
+          role === "editor"
+            ? "Your shorts, plus any unclaimed ones on the channel you can claim."
+            : "Each short with its editor, views, and revenue. Unclaimed shorts can be claimed by the editor who made them, or assigned here."
+        }
       />
-      {canOversee(role) && editors.length > 1 && (
+      {canOversee(role) && (
         <Tabs
           value={editorId}
           onChange={setEditorId}
           items={[
-            { id: "all", label: "All editors", count: videos.length },
+            { id: "all", label: "All editors", count: claimed.length },
             ...editors.map((editor) => ({
               id: editor.id,
               label: editorLabel(editor, config.editors),
-              count: videos.filter((video) => video.editorId === editor.id).length,
+              count: claimed.filter((video) => video.editorId === editor.id).length,
             })),
+            { id: "unclaimed", label: "Unclaimed", count: unclaimed.length },
           ]}
         />
       )}
+      {role === "editor" && editorId === "all" && unclaimed.length > 0 ? (
+        <section className="mb-8">
+          <h2 className="mb-1 text-xl font-extrabold text-gray-900">Unclaimed on {config.channel.name}</h2>
+          <p className="mb-3 text-sm text-gray-600">Claim the ones you made. {currentEditor ? "" : "Your editor profile has no email yet, so claiming is off."}</p>
+          <div className="space-y-3">
+            {unclaimed.sort(compareNewest).map((video) => (
+              <VideoRow key={video.id} video={video} runningViews={running.get(video.id) ?? video.views} canEdit={false} />
+            ))}
+          </div>
+        </section>
+      ) : null}
       {ordered.length === 0 ? (
         <EmptyState>No shorts yet. Final cuts show up here after an editor submits one.</EmptyState>
       ) : (
@@ -64,6 +83,41 @@ const VideoLog: React.FC = () => {
     </div>
   );
 };
+
+function AssignEditor({ video }: { video: VideoRecord }) {
+  const { config, role, currentEditor } = useDashboard();
+  const { busy, run } = useAsyncAction();
+  const editors = activePeople(config.editors);
+  const [editorId, setEditorId] = useState(editors[0]?.id ?? "");
+  const chosen = editors.find((editor) => editor.id === editorId) ?? null;
+
+  const give = (editor: Person, key: string, success: string) => run(key, () => assignVideoEditor(video.id, editor), success);
+
+  if (role === "editor") {
+    return (
+      <div className="mt-3">
+        <GlassButton disabled={busy !== null || !currentEditor} onClick={() => currentEditor && give(currentEditor, "claim", "Claimed. It now counts toward you.")}>
+          {busy === "claim" ? "Claiming" : "This is mine"}
+        </GlassButton>
+      </div>
+    );
+  }
+  if (role !== "owner") return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <select className="field-input w-auto" value={editorId} onChange={(event) => setEditorId(event.target.value)}>
+        {editors.map((editor) => (
+          <option key={editor.id} value={editor.id}>
+            {editor.name}
+          </option>
+        ))}
+      </select>
+      <GlassButton disabled={busy !== null || !chosen} onClick={() => chosen && give(chosen, "assign", `Assigned to ${chosen.name}`)}>
+        {busy === "assign" ? "Assigning" : "Assign"}
+      </GlassButton>
+    </div>
+  );
+}
 
 function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runningViews: number; canEdit: boolean }) {
   const [open, setOpen] = useState(false);
@@ -87,7 +141,7 @@ function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runnin
             <ReviewBadge state={video.review.state} />
           </div>
           <p className="mt-1 text-sm text-gray-600">
-            {video.editorName} · {formatDate(video.uploadDate || video.submittedAt)}
+            {video.editorName || "Unclaimed"} · {formatDate(video.uploadDate || video.submittedAt)}
           </p>
         </div>
         <dl className="grid shrink-0 grid-cols-3 gap-4 text-sm sm:text-right">
@@ -125,6 +179,7 @@ function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runnin
       {video.youtube.uploadError && video.youtube.videoId ? (
         <p className="mt-2 text-xs text-red-700">{video.youtube.uploadError}</p>
       ) : null}
+      {!video.editorEmail ? <AssignEditor video={video} /> : null}
       {canEdit && (
         <div className="mt-3">
           <GlassButton onClick={() => setOpen((value) => !value)}>{open ? "Close" : "Edit"}</GlassButton>

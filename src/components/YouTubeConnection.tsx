@@ -14,7 +14,7 @@ export function useYouTubeConnectResult(): void {
     if (!result) return;
     const pending = sessionStorage.getItem(OAUTH_PENDING_KEY) === "1";
     sessionStorage.removeItem(OAUTH_PENDING_KEY);
-    if (pending && result === "connected") toast.success("YouTube connected. Run Sync now to pull stats.");
+    if (pending && result === "connected") toast.success("YouTube connected. Your shorts will sync in a moment.");
     else if (pending) toast.error(params.get("detail") || "YouTube could not be connected.");
     params.delete("youtube");
     params.delete("detail");
@@ -42,7 +42,8 @@ const YouTubeConnection: React.FC<{ compact?: boolean }> = ({ compact = false })
           if (summary.revenueNote) toast.info(summary.revenueNote);
           return summary;
         },
-        (summary) => `Updated ${plural(summary.updated, "short")}${summary.linked ? `, linked ${summary.linked} you posted by hand` : ""}`
+        (summary) =>
+          `Updated ${plural(summary.updated, "short")}${summary.imported ? `, imported ${summary.imported} new` : ""}${summary.linked ? `, linked ${summary.linked} you posted by hand` : ""}`
       )
     );
 
@@ -84,7 +85,7 @@ const YouTubeConnection: React.FC<{ compact?: boolean }> = ({ compact = false })
           </p>
           <p>
             Last sync {formatDateTime(status?.lastSyncAt ?? null)}
-            {summary ? ` · ${summary.updated} updated${summary.linked ? ` · ${summary.linked} linked` : ""}${summary.missing ? ` · ${summary.missing} missing` : ""}` : ""}. Stats refresh every 3 hours.
+            {summary ? ` · ${summary.updated} updated${summary.imported ? ` · ${summary.imported} imported` : ""}${summary.linked ? ` · ${summary.linked} linked` : ""}${summary.missing ? ` · ${summary.missing} missing` : ""}` : ""}. Each sync also pulls in the latest 500 Shorts that aren't in the log yet. They're unclaimed until an editor claims one or you assign it. Sync also runs on its own every hour, and whenever the dashboard is opened after 15 minutes.
           </p>
           <p>
             {status?.revenueNote ??

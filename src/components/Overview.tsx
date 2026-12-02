@@ -21,6 +21,7 @@ const Overview: React.FC = () => {
   const needsReview = waiting.filter((video) => video.review.state === "pending").length;
   const changesRequested = videos.filter(needsChanges).length;
   const openLinks = inspirations.filter(isOpenLink);
+  const unclaimed = videos.filter((video) => !video.editorEmail).length;
   const perDay = config.cadence.shortsPerEditorPerDay;
 
   return (
@@ -33,7 +34,11 @@ const Overview: React.FC = () => {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Money earned" value={formatMoney(totals.revenueCents)} />
-        <StatCard label="Views" value={formatViews(totals.views)} detail={plural(totals.count, "short")} />
+        <StatCard
+          label="Views"
+          value={formatViews(totals.views)}
+          detail={`${plural(totals.count, "short")}${unclaimed ? ` · ${plural(unclaimed, "unclaimed")}` : ""}`}
+        />
         <StatCard
           label="Waiting to post"
           value={String(waiting.length)}

@@ -76,6 +76,17 @@ export function subscribeVideos(
   );
 }
 
+export function subscribeUnclaimedVideos(
+  onData: (videos: VideoRecord[]) => void,
+  onError: (message: string) => void
+): () => void {
+  return onSnapshot(
+    query(VIDEOS, where("editorEmail", "==", "")),
+    (snapshot) => onData(snapshot.docs.map((item) => normalizeVideo(item.id, item.data()))),
+    (error) => onError(error.message)
+  );
+}
+
 export function subscribeInspirations(
   role: Role,
   email: string,
@@ -425,6 +436,7 @@ function normalizeYouTubeStatus(data: DocumentData): YouTubeConnectionStatus {
     lastSyncSummary: summary
       ? {
           linked: numberOr(summary.linked, 0),
+          imported: numberOr(summary.imported, 0),
           updated: numberOr(summary.updated, 0),
           missing: numberOr(summary.missing, 0),
           revenueUpdated: numberOr(summary.revenueUpdated, 0),
@@ -437,7 +449,18 @@ function normalizeYouTubeStatus(data: DocumentData): YouTubeConnectionStatus {
 }
 
 function isLinkSource(value: unknown): value is YouTubeLinkSource {
-  return value === "upload" || value === "manual" || value === "auto_match";
+  return value === "upload" || value === "manual" || value === "auto_match" || value === "import";
+}
+
+/** Gives an unclaimed short to an editor, or clears the editor when passed null. */
+export async function assignVideoEditor(id: string, editor: Person | null): Promise<void> {
+  guardWrite();
+  await updateDoc(doc(VIDEOS, id), {
+    editorId: editor?.id ?? "",
+    editorEmail: editor ? editor.email.trim().toLowerCase() : "",
+    editorName: editor?.name ?? "",
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 function isVideoStatus(value: unknown): value is VideoStatus {
