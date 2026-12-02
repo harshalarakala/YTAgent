@@ -33,6 +33,20 @@ export function formatDate(iso: string | null): string {
   }).format(date);
 }
 
+export function formatEastern(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
 export function formatDateTime(iso: string | null): string {
   if (!iso) return "—";
   const date = new Date(iso);

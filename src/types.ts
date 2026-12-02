@@ -6,6 +6,7 @@ export type InspirationStatus = "assigned" | "in_progress" | "submitted" | "skip
 
 export type YouTubeUploadState =
   | "not_started"
+  | "writing"
   | "queued"
   | "uploading"
   | "uploaded"

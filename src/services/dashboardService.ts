@@ -676,7 +676,7 @@ function isInspirationStatus(value: unknown): value is InspirationStatus {
 }
 
 function isUploadState(value: unknown): value is YouTubeUploadState {
-  return value === "not_started" || value === "queued" || value === "uploading" || value === "uploaded" || value === "failed";
+  return value === "not_started" || value === "writing" || value === "queued" || value === "uploading" || value === "uploaded" || value === "failed";
 }
 
 function isPrivacy(value: unknown): value is YouTubePrivacy {

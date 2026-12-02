@@ -47,6 +47,8 @@ export interface PostOptions {
   publishAt: string | null;
   title: string;
   description: string;
+  /** Write the title and description on the server, then upload. */
+  writeCopy?: boolean;
 }
 
 /** Queues the short; the ytagentPostQueuedShort Cloud Function uploads it from storagePath. */
@@ -55,10 +57,11 @@ export async function queueYouTubeUpload(video: VideoRecord, config: DashboardCo
     status: "queued",
     "youtube.channelId": config.channel.channelId,
     "youtube.title": options.title.trim() || video.title,
-    "youtube.description": options.description,
+    "youtube.description": options.writeCopy ? null : options.description,
     "youtube.privacyStatus": options.privacyStatus,
     "youtube.publishAt": options.publishAt,
-    "youtube.uploadState": "queued",
+    "youtube.uploadState": options.writeCopy ? "writing" : "queued",
+    "youtube.copyState": options.writeCopy ? "pending" : "skipped",
     "youtube.uploadError": null,
     "youtube.queuedAt": new Date().toISOString(),
   });

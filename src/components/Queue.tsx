@@ -3,7 +3,7 @@ import { toast } from "react-toastify";
 import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
-import { dateInputToIso, formatBytes, formatDate, formatDateTime, parseLinkInput, todayInputValue } from "../lib/format";
+import { dateInputToIso, formatBytes, formatDate, formatDateTime, formatEastern, parseLinkInput, todayInputValue } from "../lib/format";
 import { scheduleTooSoon } from "../lib/posting";
 import { compareNewest, editorLabel, editorRoster, formatPace, isAwaitingUpload, isOpenLink, isWaitingToPost, paceForEditor } from "../lib/stats";
 import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
@@ -206,7 +206,7 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
   const { busy, run } = useAsyncAction();
   const reviewer = canOversee(role);
   const changesRequested = video.review.state === "changes_requested";
-  const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
+  const posting = video.youtube.uploadState === "writing" || video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
 
   return (
     <article className="liquid-glass-card p-5">
@@ -322,8 +322,9 @@ function UploadControls({ video }: { video: VideoRecord }) {
   const [uploadDate, setUploadDate] = useState(todayInputValue());
   const { busy, run } = useAsyncAction();
   const canPost = youtubeStatus?.connected === true && youtubeStatus.canUpload;
+  const writing = video.youtube.uploadState === "writing";
   const uploading = video.youtube.uploadState === "uploading";
-  const posting = uploading || video.youtube.uploadState === "queued";
+  const posting = writing || uploading || video.youtube.uploadState === "queued";
   const now = useNow(posting);
   const startedAt = uploading ? video.youtube.uploadStartedAt : video.youtube.queuedAt;
   const stuck = posting && (!startedAt || now - Date.parse(startedAt) > STUCK_AFTER_MS);
@@ -344,16 +345,27 @@ function UploadControls({ video }: { video: VideoRecord }) {
       fallback
     );
 
-  const post = () => {
-    const scheduled = publishAt ? new Date(publishAt) : null;
-    if (scheduled && scheduleTooSoon(scheduled.toISOString())) {
-      toast.error("Schedule at least 15 minutes ahead, or leave Publish at empty to post now.");
+  const send = (writeCopy: boolean) => {
+    const scheduled = !writeCopy || !publishAt ? null : new Date(publishAt);
+    if (writeCopy && publishAt && scheduleTooSoon(new Date(publishAt).toISOString())) {
+      toast.error("Schedule at least 15 minutes ahead, or leave Publish at empty.");
+      return;
+    }
+    if (!writeCopy && publishAt) {
+      toast.error("Clear Publish at to post now, or use Schedule.");
       return;
     }
     run(
-      "post",
-      () => queueYouTubeUpload(video, config, { privacyStatus: privacy, publishAt: scheduled ? scheduled.toISOString() : null, title, description }),
-      scheduled ? "Uploading now, set to go public at the scheduled time" : "Posting to YouTube",
+      writeCopy ? "schedule" : "post",
+      () =>
+        queueYouTubeUpload(video, config, {
+          privacyStatus: privacy,
+          publishAt: scheduled ? scheduled.toISOString() : null,
+          title,
+          description,
+          writeCopy,
+        }),
+      writeCopy ? "Writing the title and description" : "Posting to YouTube",
       fallback
     );
   };
@@ -362,12 +374,14 @@ function UploadControls({ video }: { video: VideoRecord }) {
     return (
       <div className="mt-4 text-sm text-gray-700">
         <p className="font-semibold text-gray-900">
-          {stuck ? "This upload looks stuck" : uploading ? "Uploading to YouTube…" : "Waiting to upload…"}
+          {stuck ? "This upload looks stuck" : writing ? "Writing the title and description…" : uploading ? "Uploading to YouTube…" : "Waiting to upload…"}
         </p>
         <p className="mt-1">
           {stuck
             ? `Started ${startedAt ? formatDateTime(startedAt) : "a while ago"}. Reset to post again or paste the link.`
-            : "Moves to Videos once YouTube has the file."}
+            : video.youtube.publishAt
+              ? `Goes public ${formatEastern(video.youtube.publishAt)}.${video.youtube.title ? ` ${video.youtube.title}` : ""}`
+              : "Moves to Videos once YouTube has the file."}
         </p>
         {stuck ? (
           <GlassButton className="mt-3" disabled={busy !== null} onClick={reset}>
@@ -398,19 +412,17 @@ function UploadControls({ video }: { video: VideoRecord }) {
             <option value="private">Private</option>
           </select>
         </Field>
-        <Field label="Publish at (optional)">
+        <Field label="Publish at">
           <input className="field-input" type="datetime-local" value={publishAt} onChange={(event) => setPublishAt(event.target.value)} />
         </Field>
       </div>
+      <p className="text-sm text-gray-600">Schedule writes the title and description, then uploads. An empty time uses the next 9:35 AM or 9:46 PM ET. Approved shorts are also picked up then.</p>
       <div className="flex flex-wrap gap-2">
-        <GlassButton tone="primary" disabled={busy !== null || !canPost} onClick={post}>
-          {busy === "post"
-            ? "Sending"
-            : video.youtube.uploadState === "failed"
-              ? "Try again"
-              : publishAt
-                ? "Schedule on YouTube"
-                : "Post to YouTube"}
+        <GlassButton tone="primary" disabled={busy !== null || !canPost} onClick={() => send(true)}>
+          {busy === "schedule" ? "Sending" : "Schedule"}
+        </GlassButton>
+        <GlassButton disabled={busy !== null || !canPost} onClick={() => send(false)}>
+          {busy === "post" ? "Sending" : "Post now"}
         </GlassButton>
         {video.status !== "ready" ? (
           <GlassButton disabled={busy !== null} onClick={() => run("ready", () => updateVideo(video.id, { status: "ready" }), "Marked ready", fallback)}>

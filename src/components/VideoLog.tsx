@@ -302,7 +302,7 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
   const { busy, run } = useAsyncAction();
   const viewCount = parseCountInput(views);
   const revenueCents = parseMoneyInput(revenue);
-  const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
+  const posting = video.youtube.uploadState === "writing" || video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
 
   const save = async () => {
     if (viewCount === null) {
