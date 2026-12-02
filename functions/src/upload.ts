@@ -69,6 +69,9 @@ export const ytagentPostQueuedShort = onDocumentUpdated(
     if (!exists) return fail("The final cut file is missing from storage.");
 
     const publishAt = schedule(after.youtube?.publishAt);
+    if (after.youtube?.publishAt && !publishAt) {
+      return fail("The scheduled time is less than 15 minutes away. Pick a later time and post again.");
+    }
     const privacyStatus = publishAt ? "private" : String(after.youtube?.privacyStatus ?? "public");
 
     try {
