@@ -94,24 +94,30 @@ match /ytagent_private/{docId} {
 
 ## Storage rules to merge
 
-Storage rules cannot read the `main` Firestore database, so the management partner's Google email is listed here. Replace `partner@example.com` with it.
+Storage rules cannot read the `main` Firestore database. Instead, the `ytagentSyncAccessOnConfig` function copies each person's role from Settings onto their Google sign-in as the `ytagentRole` claim whenever Settings is saved. Adding or removing editors and partners in Settings is all that's needed; nothing here changes.
 
 ```
-function ytagentOverseer() {
-  return request.auth.token.email.lower() in [
-    'harshal.arakala@gmail.com',
-    'partner@example.com'
-  ];
+function ytRole() {
+  return request.auth.token.get('ytagentRole', '');
+}
+function ytIsOwner() {
+  return request.auth.token.email.lower() == 'harshal.arakala@gmail.com';
 }
 
 match /ytagent/final-cuts/{uid}/{videoId}/{fileName} {
-  allow read: if request.auth != null && (request.auth.uid == uid || ytagentOverseer());
+  allow read: if request.auth != null
+    && (ytIsOwner()
+        || ytRole() == 'management_partner'
+        || (request.auth.uid == uid && ytRole() == 'editor'));
   allow write: if request.auth != null
     && request.auth.uid == uid
+    && (ytRole() == 'editor' || ytIsOwner())
     && request.resource.size < 2 * 1024 * 1024 * 1024
     && request.resource.contentType.matches('video/.*');
 }
 ```
+
+Someone added before they ever sign in gets their claim on first sign-in, since the dashboard calls `ytagentRefreshMyAccess`. Removing someone also signs them out of their existing sessions.
 
 ## YouTube automation (Cloud Functions)
 

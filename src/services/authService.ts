@@ -4,8 +4,9 @@ import {
   signOut as firebaseSignOut,
   User,
 } from "firebase/auth";
+import { httpsCallable } from "firebase/functions";
 import { OWNER_EMAIL } from "../config/defaults";
-import { auth, googleProvider } from "./firebaseConfig";
+import { auth, functions, googleProvider } from "./firebaseConfig";
 
 const OWNER_EMAILS = [OWNER_EMAIL];
 
@@ -29,6 +30,17 @@ export const signOut = async (): Promise<void> => {
     await firebaseSignOut(auth);
   } catch (error) {
     console.error("Error signing out:", error);
+  }
+};
+
+/** Syncs the Storage access claim with Settings, then refreshes the ID token if it changed. */
+export const refreshMyAccess = async (): Promise<void> => {
+  if (!auth.currentUser) return;
+  try {
+    const result = await httpsCallable<void, { changed: boolean }>(functions, "ytagentRefreshMyAccess")();
+    if (result.data.changed) await auth.currentUser?.getIdToken(true);
+  } catch (error) {
+    console.warn("Could not refresh YTAgent access:", error);
   }
 };
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
-import { activePeople } from "../config/defaults";
+import { activePeople, OWNER_EMAIL } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { DashboardConfig, Person } from "../types";
 import { Field, GlassButton, PageIntro } from "./ui";
@@ -33,6 +33,8 @@ const Settings: React.FC = () => {
   };
 
   const removePerson = (kind: PeopleKind, id: string) => {
+    const person = draft[kind].find((item) => item.id === id);
+    if (person && !window.confirm(`Remove ${person.name}? They lose access once you save. Their shorts stay in the video log.`)) return;
     setDraft((current) => ({
       ...current,
       [kind]: current[kind].filter((person) => person.id !== id),
@@ -41,6 +43,11 @@ const Settings: React.FC = () => {
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
+    const problem = peopleProblem(draft);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     setSaving(true);
     try {
       await saveConfig({
@@ -125,7 +132,7 @@ const Settings: React.FC = () => {
 
       <PeopleEditor
         title={`Editors (${activeEditors} active)`}
-        description="Each editor gets their own queue. They see their inspiration links and submit final cuts."
+        description="Each editor gets their own queue. They see their inspiration links and submit final cuts. Access follows this list as soon as you save."
         people={draft.editors}
         onAdd={() => addPerson("editors")}
         onChange={(id, patch) => updatePerson("editors", id, patch)}
@@ -148,6 +155,23 @@ const Settings: React.FC = () => {
     </form>
   );
 };
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function peopleProblem(config: DashboardConfig): string | null {
+  const seen = new Map<string, string>();
+  const everyone = [...config.editors, ...config.managementPartners];
+  for (const person of everyone) {
+    const email = person.email.trim().toLowerCase();
+    if (!email) continue;
+    if (!EMAIL.test(email)) return `${person.name}'s email doesn't look right: ${person.email}`;
+    if (email === OWNER_EMAIL) return `${person.email} is the owner account. Use a different email for ${person.name}.`;
+    const other = seen.get(email);
+    if (other) return `${other} and ${person.name} share ${email}. Each person needs their own Google email.`;
+    seen.set(email, person.name);
+  }
+  return null;
+}
 
 function PeopleEditor({
   title,
@@ -190,6 +214,13 @@ function PeopleEditor({
               <input type="checkbox" checked={person.active} onChange={(event) => onChange(person.id, { active: event.target.checked })} />
               Active
             </label>
+            <p className="text-xs text-gray-500 md:col-span-4">
+              {!person.email.trim()
+                ? "No email yet, so no access."
+                : person.active
+                  ? "Has access."
+                  : "Inactive: no access, history kept."}
+            </p>
             <GlassButton type="button" tone="danger" onClick={() => onRemove(person.id)}>
               Remove
             </GlassButton>

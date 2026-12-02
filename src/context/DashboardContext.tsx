@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from "
 import { User } from "firebase/auth";
 import { activePeople, canOversee, DEFAULT_CONFIG, OWNER_EMAIL } from "../config/defaults";
 import { useAuth } from "../hooks/useAuth";
+import { refreshMyAccess } from "../services/authService";
 import { buildSampleData, sampleYouTubeStatus } from "../lib/sampleData";
 import {
   saveDashboardConfig,
@@ -113,6 +114,10 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       stopInspirations();
     };
   }, [actualRole, configStatus, email, useSample]);
+
+  useEffect(() => {
+    if (configStatus === "ready" && actualRole !== "none") refreshMyAccess();
+  }, [actualRole, configStatus, email]);
 
   useEffect(() => {
     setLiveYouTubeStatus(null);
