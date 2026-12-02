@@ -19,6 +19,12 @@ type ConfigStatus = "loading" | "ready" | "missing" | "error";
 
 export type ViewAs = "self" | "management_partner" | `editor:${string}`;
 
+export interface LoadingStep {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
 interface DashboardContextValue {
   config: DashboardConfig;
   configStatus: ConfigStatus;
@@ -26,6 +32,7 @@ interface DashboardContextValue {
   inspirations: InspirationRecord[];
   youtubeStatus: YouTubeConnectionStatus | null;
   loading: boolean;
+  loadingSteps: LoadingStep[];
   error: string | null;
   role: Role;
   actualRole: Role;
@@ -50,6 +57,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [configStatus, setConfigStatus] = useState<ConfigStatus>("loading");
   const [liveVideos, setLiveVideos] = useState<VideoRecord[]>([]);
   const [liveInspirations, setLiveInspirations] = useState<InspirationRecord[]>([]);
+  const [videosReady, setVideosReady] = useState(false);
+  const [inspirationsReady, setInspirationsReady] = useState(false);
   const [liveYouTubeStatus, setLiveYouTubeStatus] = useState<YouTubeConnectionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
@@ -117,9 +126,33 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     setLiveVideos([]);
     setLiveInspirations([]);
+    setVideosReady(false);
+    setInspirationsReady(false);
     if (useSample || actualRole === "none" || configStatus !== "ready") return undefined;
-    const stopVideos = subscribeVideos(actualRole, email, setLiveVideos, setError);
-    const stopInspirations = subscribeInspirations(actualRole, email, setLiveInspirations, setError);
+    const stopVideos = subscribeVideos(
+      actualRole,
+      email,
+      (next) => {
+        setLiveVideos(next);
+        setVideosReady(true);
+      },
+      (message) => {
+        setError(message);
+        setVideosReady(true);
+      }
+    );
+    const stopInspirations = subscribeInspirations(
+      actualRole,
+      email,
+      (next) => {
+        setLiveInspirations(next);
+        setInspirationsReady(true);
+      },
+      (message) => {
+        setError(message);
+        setInspirationsReady(true);
+      }
+    );
     return () => {
       stopVideos();
       stopInspirations();
@@ -166,13 +199,25 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSampleDataState(next);
   };
 
+  const configSettled = useSample || configStatus !== "loading";
+  const skipData = useSample || actualRole === "none" || (configSettled && configStatus !== "ready");
+  const loadingSteps: LoadingStep[] = auth.isAuthenticated || auth.isLoading
+    ? [
+        { id: "auth", label: "Checking your Google sign-in", done: !auth.isLoading },
+        { id: "config", label: `Loading ${config.channel.name} settings`, done: configSettled },
+        { id: "videos", label: "Loading shorts, views, and revenue", done: skipData || videosReady },
+        { id: "queue", label: "Loading editor queues", done: skipData || inspirationsReady },
+      ]
+    : [];
+
   const value: DashboardContextValue = {
     config,
     configStatus: useSample ? "ready" : configStatus,
     videos,
     inspirations,
     youtubeStatus: useSample ? sampleYouTubeStatus(config) : liveYouTubeStatus,
-    loading: auth.isLoading || (auth.isAuthenticated && configStatus === "loading" && !useSample),
+    loading: loadingSteps.some((step) => !step.done),
+    loadingSteps,
     error: useSample ? null : error,
     role,
     actualRole,

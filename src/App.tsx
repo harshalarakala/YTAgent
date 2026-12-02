@@ -1,6 +1,7 @@
 import React, { useContext, useEffect } from "react";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import LoadingScreen from "./components/LoadingScreen";
 import NavBar from "./components/NavBar";
 import Overview from "./components/Overview";
 import Queue from "./components/Queue";
@@ -40,7 +41,7 @@ const Shell: React.FC = () => {
       <main className="flex-grow px-4 pb-16 pt-24 sm:px-6">
         <div className="mx-auto w-full max-w-screen-xl">
           {dashboard.loading ? (
-            <p className="text-lg font-semibold text-gray-700">Loading {dashboard.config.channel.name}…</p>
+            <LoadingScreen channelName={dashboard.config.channel.name} steps={dashboard.loadingSteps} />
           ) : (
             <>
               <TestingBar />
