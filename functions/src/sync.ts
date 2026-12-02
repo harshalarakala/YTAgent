@@ -8,6 +8,7 @@ import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS
 
 const RECENT_UPLOADS_TO_SCAN = 150;
 const STALE_UPLOAD_MS = 20 * 60 * 1000;
+const REVENUE_LAG_MS = 3 * 24 * 60 * 60 * 1000;
 
 export interface SyncSummary {
   linked: number;
@@ -102,7 +103,24 @@ async function linkManualPosts(clients: ConnectedClients, docs: QueryDocumentSna
   return linked;
 }
 
-async function syncRevenue(clients: ConnectedClients, byVideoId: Map<string, QueryDocumentSnapshot>, earliest: Date, writer: FirebaseFirestore.BulkWriter) {
+/** The Analytics revenue for a video, or null when writing it would wipe a value YouTube hasn't caught up to yet. */
+function revenueToWrite(doc: QueryDocumentSnapshot, youtubeCents: number, publishedAt: string | null): number | null {
+  const currentCents = Number(doc.get("revenueCents")) || 0;
+  const manual = doc.get("revenueSource") !== "youtube";
+  if (!manual && youtubeCents === currentCents) return null;
+  if (youtubeCents > 0 || currentCents <= 0) return youtubeCents;
+  if (manual) return null;
+  const published = Date.parse(publishedAt ?? "");
+  return Number.isFinite(published) && Date.now() - published >= REVENUE_LAG_MS ? youtubeCents : null;
+}
+
+async function syncRevenue(
+  clients: ConnectedClients,
+  byVideoId: Map<string, QueryDocumentSnapshot>,
+  publishedAtById: Map<string, string | null>,
+  earliest: Date,
+  writer: FirebaseFirestore.BulkWriter
+) {
   const ids = [...byVideoId.keys()];
   const now = new Date().toISOString();
   let updated = 0;
@@ -118,15 +136,18 @@ async function syncRevenue(clients: ConnectedClients, byVideoId: Map<string, Que
       sort: "-estimatedRevenue",
       currency: "USD",
     });
-    const revenue = new Map<string, number>();
-    for (const row of report.data.rows ?? []) revenue.set(String(row[0]), Number(row[1]) || 0);
-    for (const videoId of batch) {
+    for (const row of report.data.rows ?? []) {
+      const videoId = String(row[0]);
       const doc = byVideoId.get(videoId);
       if (!doc) continue;
+      const cents = revenueToWrite(doc, Math.round((Number(row[1]) || 0) * 100), publishedAtById.get(videoId) ?? doc.get("youtube.publishedAt") ?? null);
+      if (cents === null) continue;
+      const manualCents = doc.get("revenueSource") !== "youtube" ? Number(doc.get("revenueCents")) || 0 : 0;
       writer.update(doc.ref, {
-        revenueCents: Math.round((revenue.get(videoId) ?? 0) * 100),
+        revenueCents: cents,
         revenueSource: "youtube",
         "youtube.revenueSyncedAt": now,
+        ...(manualCents > 0 ? { revenueManualCents: manualCents } : {}),
       });
       updated += 1;
     }
@@ -155,6 +176,7 @@ export async function syncYouTube(): Promise<SyncSummary> {
     const writer = db.bulkWriter();
     const now = new Date().toISOString();
     let earliest = new Date();
+    const publishedAtById = new Map<string, string | null>();
     for (const batch of chunk([...byVideoId.keys()], 50)) {
       const response = await clients.youtube.videos.list({ part: ["statistics", "status", "snippet"], id: batch, maxResults: 50 });
       const found = new Map((response.data.items ?? []).map((item) => [item.id ?? "", item]));
@@ -172,6 +194,7 @@ export async function syncYouTube(): Promise<SyncSummary> {
         }
         const privacy = item.status?.privacyStatus ?? null;
         const publishedAt = item.snippet?.publishedAt ?? null;
+        publishedAtById.set(videoId, publishedAt);
         if (publishedAt && Date.parse(publishedAt) < earliest.getTime()) earliest = new Date(publishedAt);
         writer.update(doc.ref, {
           views: Number(item.statistics?.viewCount ?? 0),
@@ -196,7 +219,7 @@ export async function syncYouTube(): Promise<SyncSummary> {
     if (byVideoId.size && status.get("canReadRevenue") !== false) {
       const revenueWriter = db.bulkWriter();
       try {
-        summary.revenueUpdated = await syncRevenue(clients, byVideoId, earliest, revenueWriter);
+        summary.revenueUpdated = await syncRevenue(clients, byVideoId, publishedAtById, earliest, revenueWriter);
       } catch (error) {
         if (errorStatus(error) === 403) {
           summary.revenueNote = "YouTube didn't share revenue. That needs the channel in the YouTube Partner Program. Revenue stays manual for now.";

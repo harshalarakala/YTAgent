@@ -40,6 +40,7 @@ function sampleVideo(editor: Person, index: number, offset: number, config: Dash
     contentType: "video/mp4",
     sizeBytes: 8_000_000 + index * 1_500_000,
     revenueSource: live ? "youtube" : "manual",
+    revenueManualCents: null,
     youtube: {
       ...emptyYouTube(config.channel.channelId),
       videoId: live ? `sampleVid${offset}${index}` : null,

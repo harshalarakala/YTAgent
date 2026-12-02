@@ -72,7 +72,9 @@ function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runnin
     video.youtube.syncedAt
       ? `${formatViews(video.youtube.likes)} likes · ${formatViews(video.youtube.comments)} comments · synced ${formatDateTime(video.youtube.syncedAt)}`
       : null,
-    video.revenueSource === "youtube" ? "Revenue from YouTube" : "Revenue entered by hand",
+    video.revenueSource === "youtube"
+      ? `Revenue from YouTube${video.revenueManualCents ? ` (replaced ${formatMoney(video.revenueManualCents)} entered by hand)` : ""}`
+      : "Revenue entered by hand",
   ].filter(Boolean);
 
   return (

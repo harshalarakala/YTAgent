@@ -104,6 +104,8 @@ export interface VideoRecord {
   views: number;
   revenueCents: number;
   revenueSource: RevenueSource;
+  /** The hand-entered revenue that YouTube's figure replaced, if any. */
+  revenueManualCents: number | null;
   status: VideoStatus;
   review: ReviewMeta;
   fileName: string;
