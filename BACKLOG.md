@@ -495,7 +495,7 @@ Node 22 for the type checks is `export PATH="$HOME/.nvm/versions/node/v22.21.1/b
 
 The Money page already shows monthly YouTube earnings, the editor split, unclaimed cents, the gap, and CSV. The video log is already a vertical Shorts grid. Do not rebuild either.
 
-- [ ] IDEA-001 (priority: P1, effort: M) Editor pay: a rate per short, what is owed, and what was paid
+- [x] IDEA-001 (priority: P1, effort: M) Editor pay: a rate per short, what is owed, and what was paid (done in 4ad1cb8).
   - **Why:** Settings tells the partner they can see payments, and the Money page never answers "what do we owe Editor 2?". Channel earnings, the editor split, and CSV are already there. Rates, owed, and paid are not. This is the manual board for two editors. It is not FEAT-004: no milestones, no revenue share, no scheduled accrual function, no `ytagent_ledger`.
   - **Spec:**
     - **Rate, on each editor in `ytagent_config/dashboard`:** `editors[].pay = { perShortCents: number }`, default `0`. Dollars in the input, integer cents stored. Reuse `parseMoneyInput`. Partners have no rate. A rate of 0 is allowed and means "not set".
