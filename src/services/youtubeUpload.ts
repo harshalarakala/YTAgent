@@ -84,10 +84,13 @@ export async function linkPostedVideo(video: VideoRecord, linkOrId: string, uplo
   });
 }
 
+export const OAUTH_PENDING_KEY = "ytagent:oauthPending";
+
 export async function connectYouTube(): Promise<void> {
   const result = await httpsCallable<{ returnTo: string }, { url: string }>(functions, "ytagentConnectYouTube")({
     returnTo: window.location.origin,
   });
+  sessionStorage.setItem(OAUTH_PENDING_KEY, "1");
   window.location.assign(result.data.url);
 }
 

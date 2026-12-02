@@ -3,17 +3,19 @@ import { toast } from "react-toastify";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import { formatDateTime, plural } from "../lib/format";
-import { connectYouTube, disconnectYouTube, syncYouTubeNow } from "../services/youtubeUpload";
+import { connectYouTube, disconnectYouTube, OAUTH_PENDING_KEY, syncYouTubeNow } from "../services/youtubeUpload";
 import { GlassButton, Panel } from "./ui";
 
-/** Shows the toast after Google redirects back from the connect flow. */
+/** Shows the toast after Google redirects back from a connect flow started in this tab; crafted links are ignored. */
 export function useYouTubeConnectResult(): void {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("youtube");
     if (!result) return;
-    if (result === "connected") toast.success("YouTube connected. Run Sync now to pull stats.");
-    else toast.error(params.get("detail") || "YouTube could not be connected.");
+    const pending = sessionStorage.getItem(OAUTH_PENDING_KEY) === "1";
+    sessionStorage.removeItem(OAUTH_PENDING_KEY);
+    if (pending && result === "connected") toast.success("YouTube connected. Run Sync now to pull stats.");
+    else if (pending) toast.error(params.get("detail") || "YouTube could not be connected.");
     params.delete("youtube");
     params.delete("detail");
     const query = params.toString();
