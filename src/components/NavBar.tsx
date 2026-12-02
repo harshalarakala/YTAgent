@@ -1,4 +1,4 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { ROLE_LABELS } from "../config/defaults";
 import { AppContext } from "../context/AppContext";
 import { useDashboard } from "../context/DashboardContext";
@@ -9,6 +9,15 @@ const NavBar: React.FC = () => {
   const app = useContext(AppContext);
   const { config, role, user } = useDashboard();
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen]);
 
   if (!app) throw new Error("NavBar must be used within a SectionProvider");
   const { state, dispatch } = app;
@@ -45,6 +54,7 @@ const NavBar: React.FC = () => {
           onClick={() => setIsOpen((open) => !open)}
           aria-label="Toggle menu"
           aria-expanded={isOpen}
+          aria-controls="ytagent-nav"
         >
           <span className="h-0.5 w-5 rounded-full bg-gray-900" />
           <span className="h-0.5 w-5 rounded-full bg-gray-900" />
@@ -53,6 +63,7 @@ const NavBar: React.FC = () => {
       </div>
 
       <nav
+        id="ytagent-nav"
         className={`lg:flex lg:h-16 lg:items-center lg:border-b lg:border-gray-200 lg:bg-white lg:shadow-sm ${
           isOpen ? "flex h-screen w-screen flex-col overflow-y-auto bg-white" : "hidden lg:flex"
         }`}
