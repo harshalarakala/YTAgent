@@ -10,7 +10,7 @@ const STATUS_STYLES: Record<VideoStatus, string> = {
   live: "bg-emerald-50 text-emerald-700",
 };
 
-const STATUS_LABELS: Record<VideoStatus, string> = {
+export const STATUS_LABELS: Record<VideoStatus, string> = {
   submitted: "Submitted",
   ready: "Ready",
   queued: "Queued for YouTube",
@@ -18,12 +18,12 @@ const STATUS_LABELS: Record<VideoStatus, string> = {
   live: "Live",
 };
 
+function Pill({ className, children }: { className: string; children: React.ReactNode }) {
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${className}`}>{children}</span>;
+}
+
 export function StatusBadge({ status }: { status: VideoStatus }) {
-  return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS_STYLES[status]}`}>
-      {STATUS_LABELS[status]}
-    </span>
-  );
+  return <Pill className={STATUS_STYLES[status]}>{STATUS_LABELS[status]}</Pill>;
 }
 
 const REVIEW_STYLES: Record<ReviewState, string> = {
@@ -39,11 +39,7 @@ const REVIEW_LABELS: Record<ReviewState, string> = {
 };
 
 export function ReviewBadge({ state }: { state: ReviewState }) {
-  return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${REVIEW_STYLES[state]}`}>
-      {REVIEW_LABELS[state]}
-    </span>
-  );
+  return <Pill className={REVIEW_STYLES[state]}>{REVIEW_LABELS[state]}</Pill>;
 }
 
 const INSPIRATION_STYLES: Record<InspirationStatus, string> = {
@@ -61,11 +57,7 @@ const INSPIRATION_LABELS: Record<InspirationStatus, string> = {
 };
 
 export function InspirationBadge({ status }: { status: InspirationStatus }) {
-  return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${INSPIRATION_STYLES[status]}`}>
-      {INSPIRATION_LABELS[status]}
-    </span>
-  );
+  return <Pill className={INSPIRATION_STYLES[status]}>{INSPIRATION_LABELS[status]}</Pill>;
 }
 
 export function Tabs({
@@ -86,6 +78,7 @@ export function Tabs({
             key={item.id}
             type="button"
             onClick={() => onChange(item.id)}
+            aria-pressed={active}
             className={`rounded-md px-3 py-1.5 text-sm ${
               active ? "bg-gray-900 font-semibold text-white" : "font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
             }`}
@@ -103,6 +96,7 @@ export function GlassButton({
   children,
   tone = "default",
   className = "",
+  type = "button",
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "default" | "primary" | "danger" }) {
   const toneClass =
@@ -117,6 +111,7 @@ export function GlassButton({
   return (
     <button
       {...props}
+      type={type}
       onMouseMove={trackGlass}
       className={`liquid-glass-button inline-flex items-center justify-center px-4 py-2 text-sm font-semibold ${toneClass} ${className}`}
       style={style}
@@ -139,13 +134,17 @@ export function StatCard({ label, value, detail }: { label: string; value: strin
 export function Panel({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <section className="liquid-glass-card p-5 sm:p-6">
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-gray-900">{title}</h2>
         {action}
       </div>
       {children}
     </section>
   );
+}
+
+export function EmptyState({ children }: { children: React.ReactNode }) {
+  return <p className="rounded-lg border border-dashed border-gray-200 px-4 py-6 text-center text-sm text-gray-500">{children}</p>;
 }
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -157,11 +156,11 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
-export function PageIntro({ eyebrow, title, body }: { eyebrow: string; title: string; body: string }) {
+export function PageIntro({ eyebrow, title, body }: { eyebrow?: string; title: string; body: string }) {
   return (
     <header className="mb-8">
-      <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">{eyebrow}</p>
-      <h1 className="mt-1 text-4xl font-extrabold tracking-tight text-gray-900 sm:text-5xl">{title}</h1>
+      {eyebrow ? <p className="mb-1 text-sm font-semibold uppercase tracking-wide text-gray-500">{eyebrow}</p> : null}
+      <h1 className="text-4xl font-extrabold tracking-tight text-gray-900 sm:text-5xl">{title}</h1>
       <p className="mt-3 max-w-2xl text-base text-gray-600 sm:text-lg">{body}</p>
     </header>
   );

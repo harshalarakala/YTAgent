@@ -3,7 +3,7 @@ import { DocumentData } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { CONFIG_DOC, DATABASE, OWNER_EMAIL, REGION } from "./shared";
+import { CONFIG_DOC, DATABASE, OWNER_EMAIL, REGION, verifiedEmail } from "./shared";
 
 type AccessRole = "owner" | "editor" | "management_partner";
 
@@ -60,8 +60,8 @@ export const ytagentSyncAccessOnConfig = onDocumentWritten(
 );
 
 export const ytagentRefreshMyAccess = onCall({ region: REGION }, async (request) => {
-  const email = typeof request.auth?.token.email === "string" ? request.auth.token.email.toLowerCase() : "";
-  if (!request.auth || !email || request.auth.token.email_verified !== true) {
+  const email = verifiedEmail(request.auth);
+  if (!request.auth || !email) {
     throw new HttpsError("unauthenticated", "Sign in with a verified Google account.");
   }
   const role = rolesByEmail((await CONFIG_DOC.get()).data()).get(email) ?? null;

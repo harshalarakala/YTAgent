@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
-import { dateInputToIso, formatBytes, formatDate, todayInputValue } from "../lib/format";
-import { compareNewest, isAwaitingUpload } from "../lib/stats";
+import { useAsyncAction } from "../lib/actions";
+import { dateInputToIso, formatBytes, formatDate, plural, todayInputValue } from "../lib/format";
+import { compareNewest, isAwaitingUpload, isOpenLink } from "../lib/stats";
 import {
   createInspiration,
   deleteInspiration,
@@ -14,7 +15,7 @@ import {
 } from "../services/dashboardService";
 import { DEFAULT_DESCRIPTION, linkPostedVideo, queueYouTubeUpload } from "../services/youtubeUpload";
 import { InspirationRecord, Person, ReviewState, Role, VideoRecord, YouTubePrivacy } from "../types";
-import { Field, GlassButton, InspirationBadge, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
+import { EmptyState, Field, GlassButton, InspirationBadge, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
 
 const Queue: React.FC = () => {
   const { config, videos, inspirations, role, currentEditor } = useDashboard();
@@ -29,20 +30,19 @@ const Queue: React.FC = () => {
   }, [editorId, editors]);
 
   const editor = editors.find((person) => person.id === editorId) ?? null;
-  const openLinks = (id: string) =>
-    inspirations.filter((item) => item.editorId === id && (item.status === "assigned" || item.status === "in_progress")).length;
+  const openLinks = (id: string) => inspirations.filter((item) => item.editorId === id && isOpenLink(item)).length;
   const waitingCuts = (id: string) => videos.filter((video) => video.editorId === id && isAwaitingUpload(video)).length;
 
   const body =
     role === "owner"
-      ? "Each editor has a queue. Send inspiration links to copy, review their final cuts, and post them to YouTube."
+      ? "Send each editor links to copy, review their final cuts, and post them to YouTube."
       : role === "management_partner"
-        ? "Each editor's inspiration links and the cuts waiting to be posted. Review a cut to approve it or ask for changes."
-        : "Inspiration links to copy, and your final cuts waiting to be posted.";
+        ? "Each editor's links and the cuts waiting to be posted. Approve a cut or ask for changes."
+        : "Links to copy, and your final cuts waiting to be posted.";
 
   return (
     <div>
-      <PageIntro eyebrow={config.channel.name} title={role === "editor" ? "Your queue" : "Editor queues"} body={body} />
+      <PageIntro title={role === "editor" ? "Your queue" : "Editor queues"} body={body} />
       {editors.length === 0 ? (
         <p className="text-gray-600">
           {role === "editor" ? "Your email is not attached to an active editor yet." : "Add an active editor in Settings to start a queue."}
@@ -73,8 +73,7 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
   const links = useMemo(
     () =>
       inspirations
-        .filter((item) => item.editorId === editor.id)
-        .filter((item) => showDone || item.status === "assigned" || item.status === "in_progress")
+        .filter((item) => item.editorId === editor.id && (showDone || isOpenLink(item)))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [editor.id, inspirations, showDone]
   );
@@ -82,24 +81,23 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
     () => videos.filter((video) => video.editorId === editor.id && isAwaitingUpload(video)).sort(compareNewest),
     [editor.id, videos]
   );
-  const perDay = config.cadence.shortsPerEditorPerDay;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
+    <div className="grid gap-8 xl:grid-cols-2 xl:gap-6">
       <section>
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-1 flex items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold text-gray-900">Inspiration links</h2>
-          <button type="button" className="text-sm font-semibold text-gray-600 hover:text-gray-900" onClick={() => setShowDone((value) => !value)}>
+          <button type="button" className="rounded-md text-sm font-semibold text-gray-600 hover:text-gray-900" onClick={() => setShowDone((value) => !value)}>
             {showDone ? "Hide finished" : "Show finished"}
           </button>
         </div>
         <p className="mb-4 text-sm text-gray-600">
-          {editor.name} makes {perDay} short{perDay === 1 ? "" : "s"} a day. Oldest link first.
+          {editor.name} makes {plural(config.cadence.shortsPerEditorPerDay, "short")} a day. Oldest link first.
         </p>
         {role === "owner" && <AddInspiration editor={editor} />}
         <div className="space-y-3">
           {links.length === 0 ? (
-            <p className="text-sm text-gray-500">No open links for {editor.name}.</p>
+            <EmptyState>No open links for {editor.name}.</EmptyState>
           ) : (
             links.map((item) => <InspirationCard key={item.id} item={item} role={role} />)
           )}
@@ -107,14 +105,13 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
       </section>
 
       <section>
-        <h2 className="mb-3 text-xl font-extrabold text-gray-900">Final cuts to post</h2>
-        <p className="mb-4 text-sm text-gray-600">
-          {cuts.length === 0 ? `Nothing from ${editor.name} is waiting.` : `${cuts.length} waiting from ${editor.name}.`}
-        </p>
+        <h2 className="mb-4 text-xl font-extrabold text-gray-900">Final cuts to post</h2>
         <div className="space-y-4">
-          {cuts.map((video) => (
-            <CutCard key={video.id} video={video} role={role} />
-          ))}
+          {cuts.length === 0 ? (
+            <EmptyState>Nothing from {editor.name} is waiting.</EmptyState>
+          ) : (
+            cuts.map((video) => <CutCard key={video.id} video={video} role={role} />)
+          )}
         </div>
       </section>
     </div>
@@ -124,25 +121,24 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
 function AddInspiration({ editor }: { editor: Person }) {
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
+  const { busy, run } = useAsyncAction();
 
-  const add = async (event: React.FormEvent) => {
+  const add = (event: React.FormEvent) => {
     event.preventDefault();
     if (!/^https?:\/\//i.test(url.trim())) {
       toast.error("Paste a full link starting with https://");
       return;
     }
-    setSaving(true);
-    try {
-      await createInspiration(editor, url, note);
-      setUrl("");
-      setNote("");
-      toast.success(`Sent to ${editor.name}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not add the link");
-    } finally {
-      setSaving(false);
-    }
+    run(
+      "add",
+      async () => {
+        await createInspiration(editor, url, note);
+        setUrl("");
+        setNote("");
+      },
+      `Sent to ${editor.name}`,
+      "Could not add the link"
+    );
   };
 
   return (
@@ -153,17 +149,15 @@ function AddInspiration({ editor }: { editor: Person }) {
       <Field label="Note (optional)">
         <input className="field-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="What to keep, what to change" />
       </Field>
-      <GlassButton tone="primary" type="submit" disabled={saving}>
-        {saving ? "Adding" : "Add to queue"}
+      <GlassButton tone="primary" type="submit" disabled={busy !== null}>
+        {busy ? "Adding" : "Add to queue"}
       </GlassButton>
     </form>
   );
 }
 
 function InspirationCard({ item, role }: { item: InspirationRecord; role: Role }) {
-  const run = (action: Promise<void>, message: string) =>
-    action.then(() => toast.success(message)).catch((error: Error) => toast.error(error.message));
-  const open = item.status === "assigned" || item.status === "in_progress";
+  const { busy, run } = useAsyncAction();
 
   return (
     <article className="liquid-glass-card p-4">
@@ -175,21 +169,26 @@ function InspirationCard({ item, role }: { item: InspirationRecord; role: Role }
         {item.url}
       </a>
       {item.note ? <p className="mt-2 text-sm text-gray-600">{item.note}</p> : null}
-      {open && (role === "editor" || role === "owner") && (
+      {isOpenLink(item) && (role === "editor" || role === "owner") && (
         <div className="mt-3 flex flex-wrap gap-2">
           {role === "editor" && item.status === "assigned" && (
-            <GlassButton onClick={() => run(updateInspiration(item.id, { status: "in_progress" }), "Marked as editing")}>Start editing</GlassButton>
+            <GlassButton disabled={busy !== null} onClick={() => run("start", () => updateInspiration(item.id, { status: "in_progress" }), "Marked as editing")}>
+              {busy === "start" ? "Saving" : "Start editing"}
+            </GlassButton>
           )}
           {role === "owner" && (
             <>
-              <GlassButton onClick={() => run(updateInspiration(item.id, { status: "skipped" }), "Skipped")}>Skip</GlassButton>
+              <GlassButton disabled={busy !== null} onClick={() => run("skip", () => updateInspiration(item.id, { status: "skipped" }), "Skipped")}>
+                {busy === "skip" ? "Skipping" : "Skip"}
+              </GlassButton>
               <GlassButton
                 tone="danger"
+                disabled={busy !== null}
                 onClick={() => {
-                  if (window.confirm("Remove this link?")) run(deleteInspiration(item.id), "Removed");
+                  if (window.confirm("Remove this link?")) run("remove", () => deleteInspiration(item.id), "Removed");
                 }}
               >
-                Remove
+                {busy === "remove" ? "Removing" : "Remove"}
               </GlassButton>
             </>
           )}
@@ -200,6 +199,9 @@ function InspirationCard({ item, role }: { item: InspirationRecord; role: Role }
 }
 
 function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
+  const { busy, run } = useAsyncAction();
+  const reviewer = canOversee(role);
+
   return (
     <article className="liquid-glass-card p-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -207,7 +209,7 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
         <StatusBadge status={video.status} />
         <ReviewBadge state={video.review.state} />
       </div>
-      <p className="mt-1 text-sm text-gray-600">
+      <p className="mt-1 break-all text-sm text-gray-600">
         {video.fileName} · {formatBytes(video.sizeBytes)} · submitted {formatDate(video.submittedAt)}
       </p>
       {video.inspirationUrl ? (
@@ -218,17 +220,17 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
           </a>
         </p>
       ) : null}
-      {video.review.note ? (
+      {video.review.note && !reviewer ? (
         <p className="mt-3 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700">
           <span className="font-semibold">Review:</span> {video.review.note}
         </p>
       ) : null}
       <div className="mt-4">
-        <GlassButton onClick={() => openFinalCut(video.storagePath).catch((error: Error) => toast.error(error.message))}>
-          Open final cut
+        <GlassButton disabled={busy !== null} onClick={() => run("open", () => openFinalCut(video.storagePath))}>
+          {busy ? "Opening" : "Open final cut"}
         </GlassButton>
       </div>
-      {canOversee(role) && <ReviewForm video={video} />}
+      {reviewer && <ReviewForm video={video} />}
       {role === "owner" && <UploadControls video={video} />}
     </article>
   );
@@ -236,32 +238,22 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
 
 function ReviewForm({ video }: { video: VideoRecord }) {
   const [note, setNote] = useState(video.review.note);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useAsyncAction();
 
-  const save = async (state: ReviewState) => {
-    setBusy(true);
-    try {
-      await reviewVideo(video.id, state, note);
-      toast.success(state === "approved" ? "Approved" : "Changes requested");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save the review");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const save = (state: ReviewState) =>
+    run(state, () => reviewVideo(video.id, state, note), state === "approved" ? "Approved" : "Changes requested", "Could not save the review");
 
   return (
     <div className="mt-5 space-y-3 border-t border-gray-200 pt-4">
-      <p className="text-sm font-semibold text-gray-900">Review</p>
-      <Field label="Note for the editor">
+      <Field label="Review note for the editor">
         <textarea className="field-input min-h-[72px]" value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <GlassButton tone="primary" disabled={busy} onClick={() => save("approved")}>
-          Approve
+        <GlassButton tone="primary" disabled={busy !== null} onClick={() => save("approved")}>
+          {busy === "approved" ? "Saving" : "Approve"}
         </GlassButton>
-        <GlassButton tone="danger" disabled={busy} onClick={() => save("changes_requested")}>
-          Request changes
+        <GlassButton tone="danger" disabled={busy !== null} onClick={() => save("changes_requested")}>
+          {busy === "changes_requested" ? "Saving" : "Request changes"}
         </GlassButton>
       </div>
     </div>
@@ -276,21 +268,10 @@ function UploadControls({ video }: { video: VideoRecord }) {
   const [description, setDescription] = useState(video.youtube.description ?? DEFAULT_DESCRIPTION);
   const [link, setLink] = useState("");
   const [uploadDate, setUploadDate] = useState(todayInputValue());
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useAsyncAction();
   const canPost = youtubeStatus?.connected === true && youtubeStatus.canUpload;
   const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
-
-  const run = async (action: () => Promise<void>, success: string) => {
-    setBusy(true);
-    try {
-      await action();
-      toast.success(success);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not update this cut");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const fallback = "Could not update this cut";
 
   const post = () => {
     const scheduled = publishAt ? new Date(publishAt) : null;
@@ -299,8 +280,10 @@ function UploadControls({ video }: { video: VideoRecord }) {
       return;
     }
     run(
+      "post",
       () => queueYouTubeUpload(video, config, { privacyStatus: privacy, publishAt: scheduled ? scheduled.toISOString() : null, title, description }),
-      scheduled ? "Uploading now, set to go public at the scheduled time" : "Posting to YouTube"
+      scheduled ? "Uploading now, set to go public at the scheduled time" : "Posting to YouTube",
+      fallback
     );
   };
 
@@ -340,12 +323,18 @@ function UploadControls({ video }: { video: VideoRecord }) {
         </Field>
       </div>
       <div className="flex flex-wrap gap-2">
-        <GlassButton tone="primary" disabled={busy || !canPost} onClick={post}>
-          {video.youtube.uploadState === "failed" ? "Try again" : publishAt ? "Schedule on YouTube" : "Post to YouTube"}
+        <GlassButton tone="primary" disabled={busy !== null || !canPost} onClick={post}>
+          {busy === "post"
+            ? "Sending"
+            : video.youtube.uploadState === "failed"
+              ? "Try again"
+              : publishAt
+                ? "Schedule on YouTube"
+                : "Post to YouTube"}
         </GlassButton>
         {video.status !== "ready" ? (
-          <GlassButton disabled={busy} onClick={() => run(() => updateVideo(video.id, { status: "ready" }), "Marked ready")}>
-            Mark ready
+          <GlassButton disabled={busy !== null} onClick={() => run("ready", () => updateVideo(video.id, { status: "ready" }), "Marked ready", fallback)}>
+            {busy === "ready" ? "Saving" : "Mark ready"}
           </GlassButton>
         ) : null}
       </div>
@@ -362,14 +351,24 @@ function UploadControls({ video }: { video: VideoRecord }) {
         <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
           <input
             className="field-input"
+            aria-label="YouTube link"
             value={link}
             onChange={(event) => setLink(event.target.value)}
             placeholder="https://youtube.com/shorts/…"
           />
-          <input className="field-input" type="date" value={uploadDate} onChange={(event) => setUploadDate(event.target.value)} />
+          <input
+            className="field-input"
+            aria-label="Upload date"
+            type="date"
+            value={uploadDate}
+            onChange={(event) => setUploadDate(event.target.value)}
+          />
         </div>
-        <GlassButton disabled={busy || !link.trim()} onClick={() => run(() => linkPostedVideo(video, link, dateInputToIso(uploadDate)), "Linked to YouTube")}>
-          Save link
+        <GlassButton
+          disabled={busy !== null || !link.trim()}
+          onClick={() => run("link", () => linkPostedVideo(video, link, dateInputToIso(uploadDate)), "Linked to YouTube", fallback)}
+        >
+          {busy === "link" ? "Saving" : "Save link"}
         </GlassButton>
       </div>
     </div>

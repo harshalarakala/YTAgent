@@ -9,6 +9,11 @@ export function formatViews(views: number): string {
   return new Intl.NumberFormat("en-US").format(Number.isFinite(views) ? views : 0);
 }
 
+/** plural(3, "short") → "3 shorts" */
+export function plural(count: number, noun: string, pluralNoun = `${noun}s`): string {
+  return `${formatViews(count)} ${count === 1 ? noun : pluralNoun}`;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   if (bytes < 1024) return `${bytes} B`;

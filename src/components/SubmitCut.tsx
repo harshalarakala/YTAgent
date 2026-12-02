@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { activePeople } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
+import { errorMessage } from "../lib/actions";
 import { formatBytes } from "../lib/format";
+import { isOpenLink } from "../lib/stats";
 import { buildVideoRecord, createVideo, updateInspiration, uploadFinalCut } from "../services/dashboardService";
 import { Field, GlassButton, PageIntro } from "./ui";
 
@@ -15,7 +17,7 @@ const SubmitCut: React.FC = () => {
   const openLinks = useMemo(
     () =>
       inspirations
-        .filter((item) => item.editorId === chosenEditorId && (item.status === "assigned" || item.status === "in_progress"))
+        .filter((item) => item.editorId === chosenEditorId && isOpenLink(item))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [chosenEditorId, inspirations]
   );
@@ -71,14 +73,13 @@ const SubmitCut: React.FC = () => {
       setProgress(null);
     } catch (error) {
       setProgress(null);
-      toast.error(error instanceof Error ? error.message : "Upload failed");
+      toast.error(errorMessage(error, "Upload failed"));
     }
   };
 
   return (
     <div>
       <PageIntro
-        eyebrow={config.channel.name}
         title="Submit a final cut"
         body={`Drop the finished short for ${config.channel.name}. It goes into ${lockedEditor ? "your" : "that editor's"} queue for review and posting.`}
       />
@@ -121,16 +122,15 @@ const SubmitCut: React.FC = () => {
           }}
           className={`rounded-xl border-2 border-dashed px-4 py-10 text-center ${dragging ? "border-gray-900 bg-gray-50" : "border-gray-300"}`}
         >
-          <p className="font-semibold text-gray-900">{file ? file.name : "Drop the final cut here"}</p>
+          <p className="break-all font-semibold text-gray-900">{file ? file.name : "Drop the final cut here"}</p>
           <p className="mt-1 text-sm text-gray-500">{file ? formatBytes(file.size) : "MP4 or another video file"}</p>
-          <label className="mt-4 inline-block cursor-pointer text-sm font-semibold text-gray-900 underline">
-            Choose a file
-            <input className="hidden" type="file" accept="video/*" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
+          <label className="mt-4 inline-block cursor-pointer rounded-md text-sm font-semibold text-gray-900 underline focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gray-900">
+            {file ? "Choose a different file" : "Choose a file"}
+            <input className="sr-only" type="file" accept="video/*" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
           </label>
         </div>
-        {progress !== null && <p className="text-sm font-semibold text-gray-700">Uploading {progress}%</p>}
         <GlassButton tone="primary" type="submit" disabled={progress !== null}>
-          Submit final cut
+          {progress !== null ? `Uploading ${progress}%` : "Submit final cut"}
         </GlassButton>
       </form>
     </div>

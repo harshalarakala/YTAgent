@@ -43,11 +43,12 @@ export async function connectedClients(): Promise<ConnectedClients | null> {
   };
 }
 
-export async function markDisconnected(reason: string): Promise<void> {
-  await STATUS_DOC.set({ connected: false, lastError: reason, updatedAt: new Date().toISOString() }, { merge: true });
-}
-
-export function isRevokedGrant(error: unknown): boolean {
+/** Marks the channel disconnected when Google says the refresh token was revoked or expired. */
+export async function disconnectIfRevoked(error: unknown): Promise<void> {
   const text = error instanceof Error ? error.message : String(error);
-  return /invalid_grant|Token has been expired or revoked/i.test(text);
+  if (!/invalid_grant|Token has been expired or revoked/i.test(text)) return;
+  await STATUS_DOC.set(
+    { connected: false, lastError: "YouTube access was revoked or expired. Reconnect in Settings.", updatedAt: new Date().toISOString() },
+    { merge: true }
+  );
 }

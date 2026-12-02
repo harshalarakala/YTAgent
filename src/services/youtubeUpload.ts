@@ -30,9 +30,13 @@ function matchId(value: string | undefined): string | null {
   return value && VIDEO_ID.test(value) ? value : null;
 }
 
+export function shortsUrl(videoId: string): string {
+  return `https://www.youtube.com/shorts/${videoId}`;
+}
+
 export function youtubeUrl(video: VideoRecord): string | null {
   if (video.youtube.url) return video.youtube.url;
-  return video.youtube.videoId ? `https://www.youtube.com/shorts/${video.youtube.videoId}` : null;
+  return video.youtube.videoId ? shortsUrl(video.youtube.videoId) : null;
 }
 
 export interface PostOptions {
@@ -69,27 +73,10 @@ export async function linkPostedVideo(video: VideoRecord, linkOrId: string, uplo
     youtube: {
       ...video.youtube,
       videoId,
-      url: `https://www.youtube.com/shorts/${videoId}`,
+      url: shortsUrl(videoId),
       uploadState: "uploaded",
       uploadError: null,
       linkedBy: "manual",
-    },
-  });
-}
-
-export async function unlinkPostedVideo(video: VideoRecord): Promise<void> {
-  await updateVideo(video.id, {
-    status: "ready",
-    youtube: { ...video.youtube, videoId: null, url: null, uploadState: "not_started", uploadError: null, linkedBy: null, syncedAt: null },
-  });
-}
-
-export async function markLive(video: VideoRecord): Promise<void> {
-  await updateVideo(video.id, {
-    status: "live",
-    youtube: {
-      ...video.youtube,
-      uploadState: video.youtube.videoId ? "uploaded" : video.youtube.uploadState,
     },
   });
 }
@@ -106,14 +93,4 @@ export async function disconnectYouTube(): Promise<void> {
 export async function syncYouTubeNow(): Promise<YouTubeSyncSummary> {
   const result = await httpsCallable<void, YouTubeSyncSummary>(functions, "ytagentSyncYouTubeNow")();
   return result.data;
-}
-
-export function callableMessage(error: unknown): string {
-  const code = (error as { code?: string })?.code ?? "";
-  const message = error instanceof Error ? error.message : "";
-  const unreachable = code === "functions/internal" && message.toLowerCase() === "internal";
-  if (code === "functions/not-found" || unreachable) {
-    return "The YouTube functions aren't deployed yet. Run the deploy steps in FIREBASE_SETUP.md.";
-  }
-  return error instanceof Error ? error.message : "Something went wrong.";
 }

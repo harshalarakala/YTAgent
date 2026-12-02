@@ -3,8 +3,8 @@ import { activePeople, ROLE_LABELS } from "../config/defaults";
 import { useDashboard, ViewAs } from "../context/DashboardContext";
 
 const TestingBar: React.FC = () => {
-  const { config, actualRole, viewAs, setViewAs, sampleData, setSampleData, testing, currentEditor, role } = useDashboard();
-  if (actualRole !== "owner") return null;
+  const { config, viewAs, setViewAs, sampleData, setSampleData, testingTools, setTestingTools, testing, currentEditor, role } = useDashboard();
+  if (!testingTools) return null;
 
   const options: { id: ViewAs; label: string }[] = [
     { id: "self", label: "Me (owner)" },
@@ -40,10 +40,15 @@ const TestingBar: React.FC = () => {
             );
           })}
         </div>
-        <label className="flex items-center gap-2 text-xs font-semibold">
-          <input type="checkbox" checked={sampleData} onChange={(event) => setSampleData(event.target.checked)} />
-          Sample data
-        </label>
+        <div className="flex items-center gap-4 text-xs">
+          <label className="flex items-center gap-2 font-semibold">
+            <input type="checkbox" checked={sampleData} onChange={(event) => setSampleData(event.target.checked)} />
+            Sample data
+          </label>
+          <button type="button" className="rounded-md font-semibold underline opacity-70 hover:opacity-100" onClick={() => setTestingTools(false)}>
+            Hide tools
+          </button>
+        </div>
       </div>
       {testing && (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

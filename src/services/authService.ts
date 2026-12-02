@@ -5,23 +5,23 @@ import {
   User,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
+import { toast } from "react-toastify";
 import { OWNER_EMAIL } from "../config/defaults";
+import { errorMessage } from "../lib/actions";
 import { auth, functions, googleProvider } from "./firebaseConfig";
 
-const OWNER_EMAILS = [OWNER_EMAIL];
+const CANCELLED_SIGN_IN = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
 
-export const isOwnerAccount = (user: User | null): boolean => {
-  if (!user?.email) return false;
-  return OWNER_EMAILS.includes(user.email.toLowerCase());
-};
+export const isOwnerAccount = (user: User | null): boolean => user?.email?.toLowerCase() === OWNER_EMAIL;
 
-export const signInWithGoogle = async (): Promise<{ user: User; isOwner: boolean } | null> => {
+/** Opens the Google popup; closing it is not an error. */
+export const signInWithGoogle = async (): Promise<void> => {
   try {
-    const result = await signInWithPopup(auth, googleProvider);
-    return { user: result.user, isOwner: isOwnerAccount(result.user) };
+    await signInWithPopup(auth, googleProvider);
   } catch (error) {
+    if (CANCELLED_SIGN_IN.includes((error as { code?: string })?.code ?? "")) return;
     console.error("Error signing in with Google:", error);
-    throw error;
+    toast.error(errorMessage(error, "Could not sign in"));
   }
 };
 

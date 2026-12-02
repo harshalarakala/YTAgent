@@ -1,5 +1,6 @@
 import { activePeople } from "../config/defaults";
 import { emptyYouTube } from "../services/dashboardService";
+import { shortsUrl } from "../services/youtubeUpload";
 import { DashboardConfig, InspirationRecord, Person, VideoRecord, YouTubeConnectionStatus } from "../types";
 
 const TITLES = ["Engine sounds quiz", "Guess the redline", "Name that badge", "Top speed or not", "Which year is it", "Spot the fake"];
@@ -22,7 +23,7 @@ function sampleVideo(editor: Person, index: number, offset: number, config: Dash
     editorEmail: editor.email.toLowerCase(),
     editorName: editor.name,
     inspirationId: null,
-    inspirationUrl: `https://www.youtube.com/shorts/${LINKS[(index + offset) % LINKS.length]}`,
+    inspirationUrl: shortsUrl(LINKS[(index + offset) % LINKS.length]),
     title: TITLES[(index * 2 + offset) % TITLES.length],
     uploadDate: live ? daysAgo(index * 2 + offset, 18) : null,
     submittedAt,
@@ -42,7 +43,7 @@ function sampleVideo(editor: Person, index: number, offset: number, config: Dash
     youtube: {
       ...emptyYouTube(config.channel.channelId),
       videoId: live ? `sampleVid${offset}${index}` : null,
-      url: live ? `https://www.youtube.com/shorts/sampleVid${offset}${index}` : null,
+      url: live ? shortsUrl(`sampleVid${offset}${index}`) : null,
       privacyStatus: live ? "public" : null,
       publishedAt: live ? daysAgo(index * 2 + offset, 18) : null,
       uploadState: live ? "uploaded" : "not_started",
@@ -63,7 +64,7 @@ function sampleLink(editor: Person, index: number, offset: number): InspirationR
     editorId: editor.id,
     editorEmail: editor.email.toLowerCase(),
     editorName: editor.name,
-    url: `https://www.youtube.com/shorts/${LINKS[(index + offset + 3) % LINKS.length]}`,
+    url: shortsUrl(LINKS[(index + offset + 3) % LINKS.length]),
     note: index === 0 ? "Same pacing, swap in JDM cars" : "",
     status: index === 1 ? "in_progress" : "assigned",
     videoId: null,
@@ -73,6 +74,7 @@ function sampleLink(editor: Person, index: number, offset: number): InspirationR
 }
 
 export function sampleYouTubeStatus(config: DashboardConfig): YouTubeConnectionStatus {
+  const synced = activePeople(config.editors).length * 2;
   return {
     connected: true,
     channelId: config.channel.channelId,
@@ -81,7 +83,7 @@ export function sampleYouTubeStatus(config: DashboardConfig): YouTubeConnectionS
     canUpload: true,
     canReadRevenue: true,
     lastSyncAt: daysAgo(0, 12),
-    lastSyncSummary: { linked: 0, updated: activePeople(config.editors).length * 2, missing: 0, revenueUpdated: activePeople(config.editors).length * 2, revenueNote: null },
+    lastSyncSummary: { linked: 0, updated: synced, missing: 0, revenueUpdated: synced, revenueNote: null },
     lastError: null,
     revenueNote: null,
   };

@@ -36,9 +36,16 @@ export function oauthRedirectUri(): string {
   return `https://${REGION}-${project}.cloudfunctions.net/ytagentYouTubeOAuthCallback`;
 }
 
-export function requireOwner(auth: { token: Record<string, unknown> } | undefined): void {
-  const email = typeof auth?.token.email === "string" ? auth.token.email.toLowerCase() : "";
-  if (email !== OWNER_EMAIL || auth?.token.email_verified !== true) {
+type CallerAuth = { token: Record<string, unknown> } | undefined;
+
+/** Lowercased email of a verified Google sign-in, or "" if there isn't one. */
+export function verifiedEmail(auth: CallerAuth): string {
+  if (typeof auth?.token.email !== "string" || auth.token.email_verified !== true) return "";
+  return auth.token.email.toLowerCase();
+}
+
+export function requireOwner(auth: CallerAuth): void {
+  if (verifiedEmail(auth) !== OWNER_EMAIL) {
     throw new HttpsError("permission-denied", "Only the channel owner can do this.");
   }
 }

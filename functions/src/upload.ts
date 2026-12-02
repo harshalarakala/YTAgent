@@ -1,6 +1,6 @@
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { logger } from "firebase-functions";
-import { connectedClients, isRevokedGrant, markDisconnected } from "./youtubeClient";
+import { connectedClients, disconnectIfRevoked } from "./youtubeClient";
 import { bucket, DATABASE, db, errorMessage, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS } from "./shared";
 
 const MIN_SCHEDULE_LEAD_MS = 15 * 60 * 1000;
@@ -114,7 +114,7 @@ export const ytagentPostQueuedShort = onDocumentUpdated(
       logger.info("Posted short", { record: ref.id, videoId });
     } catch (error) {
       logger.error("YouTube upload failed", error);
-      if (isRevokedGrant(error)) await markDisconnected("YouTube access was revoked or expired. Reconnect in Settings.");
+      await disconnectIfRevoked(error);
       const message = errorMessage(error);
       await fail(/quota/i.test(message) ? `YouTube's daily upload limit was hit. Post again tomorrow. (${message})` : message);
       await STATUS_DOC.set({ lastError: `Upload failed: ${message}`, updatedAt: new Date().toISOString() }, { merge: true });

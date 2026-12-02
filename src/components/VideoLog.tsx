@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
+import { useAsyncAction } from "../lib/actions";
 import {
   centsToDollarInput,
   dateInputToIso,
@@ -12,13 +13,13 @@ import {
   formatViews,
   isoToDateInput,
 } from "../lib/format";
-import { compareNewest, runningViewsByVideo, totalsForEditor } from "../lib/stats";
+import { compareNewest, runningViewsByVideo } from "../lib/stats";
 import { deleteVideo, updateVideo } from "../services/dashboardService";
-import { parseYouTubeVideoId, youtubeUrl } from "../services/youtubeUpload";
+import { parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { VideoRecord, VideoStatus } from "../types";
-import { Field, GlassButton, PageIntro, ReviewBadge, StatusBadge, Tabs } from "./ui";
+import { EmptyState, Field, GlassButton, PageIntro, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs } from "./ui";
 
-const STATUSES: VideoStatus[] = ["submitted", "ready", "queued", "uploaded", "live"];
+const STATUSES = Object.keys(STATUS_LABELS) as VideoStatus[];
 
 const VideoLog: React.FC = () => {
   const { config, videos, role } = useDashboard();
@@ -33,7 +34,6 @@ const VideoLog: React.FC = () => {
   return (
     <div>
       <PageIntro
-        eyebrow={config.channel.name}
         title="Video log"
         body="Each short with its editor, views, and revenue. Running views are that editor's total through the short, oldest first."
       />
@@ -52,17 +52,11 @@ const VideoLog: React.FC = () => {
         />
       )}
       {ordered.length === 0 ? (
-        <p className="text-gray-600">No shorts yet. Final cuts show up here after an editor submits one.</p>
+        <EmptyState>No shorts yet. Final cuts show up here after an editor submits one.</EmptyState>
       ) : (
         <div className="space-y-3">
           {ordered.map((video) => (
-            <VideoRow
-              key={video.id}
-              video={video}
-              runningViews={running.get(video.id) ?? video.views}
-              editorTotal={totalsForEditor(videos, video.editorId).views}
-              canEdit={role === "owner"}
-            />
+            <VideoRow key={video.id} video={video} runningViews={running.get(video.id) ?? video.views} canEdit={role === "owner"} />
           ))}
         </div>
       )}
@@ -70,24 +64,20 @@ const VideoLog: React.FC = () => {
   );
 };
 
-function VideoRow({
-  video,
-  runningViews,
-  editorTotal,
-  canEdit,
-}: {
-  video: VideoRecord;
-  runningViews: number;
-  editorTotal: number;
-  canEdit: boolean;
-}) {
+function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runningViews: number; canEdit: boolean }) {
   const [open, setOpen] = useState(false);
   const link = youtubeUrl(video);
+  const details = [
+    video.youtube.syncedAt
+      ? `${formatViews(video.youtube.likes)} likes · ${formatViews(video.youtube.comments)} comments · synced ${formatDateTime(video.youtube.syncedAt)}`
+      : null,
+    video.revenueSource === "youtube" ? "Revenue from YouTube" : "Revenue entered by hand",
+  ].filter(Boolean);
 
   return (
     <article className="liquid-glass-card p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold text-gray-900">{video.title}</h2>
             <StatusBadge status={video.status} />
@@ -97,7 +87,7 @@ function VideoRow({
             {video.editorName} · {formatDate(video.uploadDate || video.submittedAt)}
           </p>
         </div>
-        <dl className="grid grid-cols-3 gap-4 text-sm sm:text-right">
+        <dl className="grid shrink-0 grid-cols-3 gap-4 text-sm sm:text-right">
           <div>
             <dt className="text-gray-500">Views</dt>
             <dd className="font-bold text-gray-900">{formatViews(video.views)}</dd>
@@ -113,28 +103,21 @@ function VideoRow({
         </dl>
       </div>
       <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-gray-500">
-        <span>
-          {video.editorName} total views {formatViews(editorTotal)}
-        </span>
         {link ? (
           <>
-            <span>·</span>
             <a className="font-semibold text-gray-900 underline" href={link} target="_blank" rel="noreferrer">
               Watch on YouTube
             </a>
             {video.youtube.privacyStatus && video.youtube.privacyStatus !== "public" ? <span>({video.youtube.privacyStatus})</span> : null}
-          </>
-        ) : null}
-        {video.youtube.syncedAt ? (
-          <>
             <span>·</span>
-            <span>
-              {formatViews(video.youtube.likes)} likes · {formatViews(video.youtube.comments)} comments · synced {formatDateTime(video.youtube.syncedAt)}
-            </span>
           </>
         ) : null}
-        <span>·</span>
-        <span>{video.revenueSource === "youtube" ? "Revenue from YouTube" : "Revenue entered by hand"}</span>
+        {details.map((detail, index) => (
+          <React.Fragment key={detail}>
+            {index > 0 ? <span>·</span> : null}
+            <span>{detail}</span>
+          </React.Fragment>
+        ))}
       </p>
       {video.youtube.uploadError && video.youtube.videoId ? (
         <p className="mt-2 text-xs text-red-700">{video.youtube.uploadError}</p>
@@ -156,7 +139,7 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
   const [status, setStatus] = useState<VideoStatus>(video.status);
   const [uploadDate, setUploadDate] = useState(isoToDateInput(video.uploadDate));
   const [youtubeLink, setYoutubeLink] = useState(youtubeUrl(video) ?? "");
-  const [saving, setSaving] = useState(false);
+  const { busy, run } = useAsyncAction();
 
   const save = async () => {
     const videoId = youtubeLink.trim() ? parseYouTubeVideoId(youtubeLink) : null;
@@ -166,42 +149,35 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
     }
     const revenueCents = dollarsToCents(revenue);
     const relinked = videoId !== video.youtube.videoId;
-    setSaving(true);
-    try {
-      await updateVideo(video.id, {
-        title: title.trim() || video.title,
-        views: Math.max(0, Math.round(Number(views) || 0)),
-        revenueCents,
-        revenueSource: revenueCents === video.revenueCents ? video.revenueSource : "manual",
-        status,
-        uploadDate: dateInputToIso(uploadDate),
-        youtube: {
-          ...video.youtube,
-          videoId,
-          url: videoId ? `https://www.youtube.com/shorts/${videoId}` : null,
-          uploadState: videoId ? "uploaded" : relinked ? "not_started" : video.youtube.uploadState,
-          uploadError: relinked ? null : video.youtube.uploadError,
-          linkedBy: relinked ? (videoId ? "manual" : null) : video.youtube.linkedBy,
-          syncedAt: relinked ? null : video.youtube.syncedAt,
-        },
-      });
-      toast.success("Saved");
-      onDone();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save this short");
-    } finally {
-      setSaving(false);
-    }
+    const saved = await run(
+      "save",
+      () =>
+        updateVideo(video.id, {
+          title: title.trim() || video.title,
+          views: Math.max(0, Math.round(Number(views) || 0)),
+          revenueCents,
+          revenueSource: revenueCents === video.revenueCents ? video.revenueSource : "manual",
+          status,
+          uploadDate: dateInputToIso(uploadDate),
+          youtube: {
+            ...video.youtube,
+            videoId,
+            url: videoId ? shortsUrl(videoId) : null,
+            uploadState: videoId ? "uploaded" : relinked ? "not_started" : video.youtube.uploadState,
+            uploadError: relinked ? null : video.youtube.uploadError,
+            linkedBy: relinked ? (videoId ? "manual" : null) : video.youtube.linkedBy,
+            syncedAt: relinked ? null : video.youtube.syncedAt,
+          },
+        }),
+      "Saved",
+      "Could not save this short"
+    );
+    if (saved) onDone();
   };
 
-  const remove = async () => {
+  const remove = () => {
     if (!window.confirm(`Remove ${video.title}?`)) return;
-    try {
-      await deleteVideo(video.id);
-      toast.success("Removed");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not remove this short");
-    }
+    run("remove", () => deleteVideo(video.id), "Removed", "Could not remove this short");
   };
 
   return (
@@ -213,7 +189,7 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
         <select className="field-input" value={status} onChange={(event) => setStatus(event.target.value as VideoStatus)}>
           {STATUSES.map((item) => (
             <option key={item} value={item}>
-              {item}
+              {STATUS_LABELS[item]}
             </option>
           ))}
         </select>
@@ -240,12 +216,12 @@ function EditForm({ video, onDone }: { video: VideoRecord; onDone: () => void })
           Views{video.revenueSource === "youtube" ? " and revenue" : ""} sync from YouTube every 3 hours, so edits to them get replaced at the next sync.
         </p>
       ) : null}
-      <div className="flex items-end gap-2">
-        <GlassButton tone="primary" onClick={save} disabled={saving}>
-          {saving ? "Saving" : "Save"}
+      <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+        <GlassButton tone="primary" onClick={save} disabled={busy !== null}>
+          {busy === "save" ? "Saving" : "Save"}
         </GlassButton>
-        <GlassButton tone="danger" onClick={remove}>
-          Remove
+        <GlassButton tone="danger" onClick={remove} disabled={busy !== null}>
+          {busy === "remove" ? "Removing" : "Remove"}
         </GlassButton>
       </div>
     </div>

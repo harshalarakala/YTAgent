@@ -224,7 +224,7 @@ export function emptyYouTube(channelId: string): YouTubeMeta {
   };
 }
 
-export function emptyReview(): ReviewMeta {
+function emptyReview(): ReviewMeta {
   return { state: "pending", note: "", reviewerEmail: null, reviewedAt: null };
 }
 

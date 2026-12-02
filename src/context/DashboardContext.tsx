@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { User } from "firebase/auth";
-import { activePeople, canOversee, DEFAULT_CONFIG, OWNER_EMAIL } from "../config/defaults";
+import { activePeople, canOversee, DEFAULT_CONFIG } from "../config/defaults";
 import { useAuth } from "../hooks/useAuth";
 import { refreshMyAccess } from "../services/authService";
 import { buildSampleData, sampleYouTubeStatus } from "../lib/sampleData";
@@ -42,12 +42,15 @@ interface DashboardContextValue {
   setViewAs: (next: ViewAs) => void;
   sampleData: boolean;
   setSampleData: (next: boolean) => void;
+  testingTools: boolean;
+  setTestingTools: (next: boolean) => void;
   testing: boolean;
   saveConfig: (config: DashboardConfig) => Promise<void>;
 }
 
 const VIEW_AS_KEY = "ytagent:viewAs";
 const SAMPLE_KEY = "ytagent:sampleData";
+const TESTING_TOOLS_KEY = "ytagent:testingTools";
 
 const DashboardContext = createContext<DashboardContextValue | undefined>(undefined);
 
@@ -64,6 +67,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [seeded, setSeeded] = useState(false);
   const [viewAs, setViewAsState] = useState<ViewAs>(() => (localStorage.getItem(VIEW_AS_KEY) as ViewAs | null) ?? "self");
   const [sampleData, setSampleDataState] = useState(() => localStorage.getItem(SAMPLE_KEY) === "1");
+  const [testingTools, setTestingToolsState] = useState(() => localStorage.getItem(TESTING_TOOLS_KEY) === "1");
   const email = auth.user?.email?.toLowerCase() ?? "";
 
   useEffect(() => {
@@ -110,14 +114,15 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const actualRole = useMemo<Role>(() => {
     if (!email) return "none";
-    if (auth.isOwner || email === config.ownerEmail.toLowerCase() || email === OWNER_EMAIL) return "owner";
+    if (auth.isOwner || email === config.ownerEmail.toLowerCase()) return "owner";
     if (config.managementPartnerEmails.includes(email)) return "management_partner";
     if (config.editorEmails.includes(email)) return "editor";
     return "none";
   }, [auth.isOwner, config.editorEmails, config.managementPartnerEmails, config.ownerEmail, email]);
 
   const isOwner = actualRole === "owner";
-  const useSample = isOwner && sampleData;
+  const toolsOn = isOwner && testingTools;
+  const useSample = toolsOn && sampleData;
 
   useEffect(() => {
     setSampleMode(useSample);
@@ -170,8 +175,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [actualRole, useSample]);
 
   const editors = activePeople(config.editors);
-  const viewedEditor = isOwner && viewAs.startsWith("editor:") ? editors.find((editor) => `editor:${editor.id}` === viewAs) ?? null : null;
-  const effectiveViewAs: ViewAs = !isOwner || (viewAs.startsWith("editor:") && !viewedEditor) ? "self" : viewAs;
+  const viewedEditor = toolsOn && viewAs.startsWith("editor:") ? editors.find((editor) => `editor:${editor.id}` === viewAs) ?? null : null;
+  const effectiveViewAs: ViewAs = !toolsOn || (viewAs.startsWith("editor:") && !viewedEditor) ? "self" : viewAs;
 
   const role: Role = effectiveViewAs === "management_partner" ? "management_partner" : viewedEditor ? "editor" : actualRole;
   const currentEditor =
@@ -197,6 +202,15 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setSampleData = (next: boolean) => {
     localStorage.setItem(SAMPLE_KEY, next ? "1" : "0");
     setSampleDataState(next);
+  };
+
+  const setTestingTools = (next: boolean) => {
+    localStorage.setItem(TESTING_TOOLS_KEY, next ? "1" : "0");
+    setTestingToolsState(next);
+    if (!next) {
+      setViewAs("self");
+      setSampleData(false);
+    }
   };
 
   const configSettled = useSample || configStatus !== "loading";
@@ -227,7 +241,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setViewAs,
     sampleData: useSample,
     setSampleData,
-    testing: isOwner && (effectiveViewAs !== "self" || useSample),
+    testingTools: toolsOn,
+    setTestingTools,
+    testing: toolsOn && (effectiveViewAs !== "self" || useSample),
     saveConfig: saveDashboardConfig,
   };
 

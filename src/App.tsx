@@ -125,7 +125,7 @@ function SetupHelp({ message, channelName }: { message: string | null; channelNa
       {message ? <p className="mt-2 font-mono text-xs text-gray-500">{message}</p> : null}
       {denied ? (
         <p className="mt-3">
-          This app uses the same Firebase project as harshalarakala.com. Publish the YTAgent rules in FIREBASE_SETUP.md, and add ytagent.harshalarakala.com to Authentication authorized domains. Until then, sign-in works but saving does not. Turn on Sample data in the testing bar to click through every role in the meantime.
+          This app uses the same Firebase project as harshalarakala.com. Publish the YTAgent rules in FIREBASE_SETUP.md, and add ytagent.harshalarakala.com to Authentication authorized domains. Until then, sign-in works but saving does not. To click through every role in the meantime, turn on testing tools in Settings, then Sample data.
         </p>
       ) : (
         <p className="mt-3">Check the browser console and Firebase project personalwebsite-85df2.</p>

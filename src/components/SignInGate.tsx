@@ -1,8 +1,7 @@
 import React from "react";
-import { toast } from "react-toastify";
 import { useDashboard } from "../context/DashboardContext";
-import { trackGlass } from "../lib/glass";
 import { signInWithGoogle } from "../services/authService";
+import { GlassButton } from "./ui";
 
 const SignInGate: React.FC = () => {
   const { config } = useDashboard();
@@ -18,21 +17,11 @@ const SignInGate: React.FC = () => {
         </a>
         .
       </p>
-      <button
-        onClick={() => {
-          signInWithGoogle().catch((error: unknown) => {
-            const code = typeof error === "object" && error && "code" in error ? String((error as { code: string }).code) : "";
-            if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
-            toast.error(error instanceof Error ? error.message : "Could not sign in");
-          });
-        }}
-        onMouseMove={trackGlass}
-        className="liquid-glass-button mt-8 inline-flex items-center justify-center px-5 py-3 text-sm font-semibold text-gray-800"
-      >
-        <span>Sign in with Google</span>
-      </button>
+      <GlassButton className="mt-8 px-5 py-3" onClick={() => signInWithGoogle()}>
+        Sign in with Google
+      </GlassButton>
       <p className="mt-6 text-sm text-gray-500">
-        Editors drop final cuts here. The channel owner posts them to YouTube and records views and revenue.
+        Editors submit final cuts here. They get reviewed and posted to YouTube from the same queue.
       </p>
     </section>
   );

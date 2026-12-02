@@ -3,8 +3,8 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import { assertConnected } from "./oauth";
-import { ConnectedClients, connectedClients, isRevokedGrant, markDisconnected } from "./youtubeClient";
-import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS } from "./shared";
+import { ConnectedClients, connectedClients, disconnectIfRevoked } from "./youtubeClient";
+import { CONFIG_DOC, db, errorMessage, errorStatus, OWNER_EMAIL, REGION, SECRETS, shortsUrl, STATUS_DOC, VIDEOS, verifiedEmail } from "./shared";
 
 const RECENT_UPLOADS_TO_SCAN = 150;
 
@@ -210,15 +210,15 @@ export async function syncYouTube(): Promise<SyncSummary> {
     return summary;
   } catch (error) {
     logger.error("YouTube sync failed", error);
-    if (isRevokedGrant(error)) await markDisconnected("YouTube access was revoked or expired. Reconnect in Settings.");
+    await disconnectIfRevoked(error);
     await STATUS_DOC.set({ lastError: `Sync failed: ${errorMessage(error)}`, updatedAt: new Date().toISOString() }, { merge: true });
     throw error;
   }
 }
 
 async function requireOverseer(auth: { token: Record<string, unknown> } | undefined) {
-  const email = typeof auth?.token.email === "string" ? auth.token.email.toLowerCase() : "";
-  if (!email || auth?.token.email_verified !== true) throw new HttpsError("unauthenticated", "Sign in first.");
+  const email = verifiedEmail(auth);
+  if (!email) throw new HttpsError("unauthenticated", "Sign in first.");
   if (email === OWNER_EMAIL) return;
   const partners = ((await CONFIG_DOC.get()).get("managementPartnerEmails") ?? []) as string[];
   if (!partners.map((value) => value.toLowerCase()).includes(email)) {

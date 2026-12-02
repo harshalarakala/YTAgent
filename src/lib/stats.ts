@@ -1,4 +1,4 @@
-import { VideoRecord } from "../types";
+import { InspirationRecord, VideoRecord } from "../types";
 
 export interface Totals {
   views: number;
@@ -51,4 +51,8 @@ export function compareNewest(a: VideoRecord, b: VideoRecord): number {
 
 export function isAwaitingUpload(video: VideoRecord): boolean {
   return video.status === "submitted" || video.status === "ready" || video.status === "queued";
+}
+
+export function isOpenLink(item: InspirationRecord): boolean {
+  return item.status === "assigned" || item.status === "in_progress";
 }

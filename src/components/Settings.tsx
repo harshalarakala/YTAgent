@@ -2,16 +2,18 @@ import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { activePeople, OWNER_EMAIL } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
-import { DashboardConfig, Person } from "../types";
-import { Field, GlassButton, PageIntro } from "./ui";
+import { useAsyncAction } from "../lib/actions";
+import { plural } from "../lib/format";
+import { ChannelConfig, DashboardConfig, Person } from "../types";
+import { Field, GlassButton, PageIntro, Panel } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
 
 type PeopleKind = "editors" | "managementPartners";
 
 const Settings: React.FC = () => {
-  const { config, saveConfig } = useDashboard();
+  const { config, saveConfig, testingTools, setTestingTools } = useDashboard();
   const [draft, setDraft] = useState<DashboardConfig>(config);
-  const [saving, setSaving] = useState(false);
+  const { busy, run } = useAsyncAction();
 
   useEffect(() => {
     setDraft(config);
@@ -22,6 +24,10 @@ const Settings: React.FC = () => {
       ...current,
       [kind]: current[kind].map((person) => (person.id === id ? { ...person, ...patch } : person)),
     }));
+  };
+
+  const setChannel = (patch: Partial<ChannelConfig>) => {
+    setDraft((current) => ({ ...current, channel: { ...current.channel, ...patch } }));
   };
 
   const addPerson = (kind: PeopleKind) => {
@@ -41,72 +47,55 @@ const Settings: React.FC = () => {
     }));
   };
 
-  const save = async (event: React.FormEvent) => {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     const problem = peopleProblem(draft);
     if (problem) {
       toast.error(problem);
       return;
     }
-    setSaving(true);
-    try {
-      await saveConfig({
-        ...draft,
-        cadence: {
-          shortsPerEditorPerDay: Math.max(0, Math.round(Number(draft.cadence.shortsPerEditorPerDay) || 0)),
-        },
-      });
-      toast.success("Dashboard settings saved");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save settings");
-    } finally {
-      setSaving(false);
-    }
+    run(
+      "save",
+      () =>
+        saveConfig({
+          ...draft,
+          cadence: {
+            shortsPerEditorPerDay: Math.max(0, Math.round(Number(draft.cadence.shortsPerEditorPerDay) || 0)),
+          },
+        }),
+      "Dashboard settings saved",
+      "Could not save settings"
+    );
   };
 
   const activeEditors = activePeople(draft.editors).length;
   const activePartners = activePeople(draft.managementPartners).length;
+  const perDay = Number(draft.cadence.shortsPerEditorPerDay) || 0;
 
   return (
     <form onSubmit={save}>
-      <PageIntro
-        eyebrow="Settings"
-        title={draft.channel.name}
-        body="Editors, management partners, and the daily short pace are stored here. The rest of the dashboard reads this record."
-      />
+      <PageIntro title="Settings" body="Who has access, the channel, and the daily pace. Changes apply once you save." />
 
       <div className="mb-4">
         <YouTubeConnection />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="liquid-glass-card space-y-3 p-5">
-          <h2 className="text-lg font-bold text-gray-900">Channel</h2>
-          <Field label="Name">
-            <input
-              className="field-input"
-              value={draft.channel.name}
-              onChange={(event) => setDraft({ ...draft, channel: { ...draft.channel, name: event.target.value } })}
-            />
-          </Field>
-          <Field label="Channel id">
-            <input
-              className="field-input"
-              value={draft.channel.channelId}
-              onChange={(event) => setDraft({ ...draft, channel: { ...draft.channel, channelId: event.target.value } })}
-            />
-          </Field>
-          <Field label="Channel URL">
-            <input
-              className="field-input"
-              value={draft.channel.url}
-              onChange={(event) => setDraft({ ...draft, channel: { ...draft.channel, url: event.target.value } })}
-            />
-          </Field>
-        </section>
+        <Panel title="Channel">
+          <div className="space-y-3">
+            <Field label="Name">
+              <input className="field-input" value={draft.channel.name} onChange={(event) => setChannel({ name: event.target.value })} />
+            </Field>
+            <Field label="Channel id">
+              <input className="field-input" value={draft.channel.channelId} onChange={(event) => setChannel({ channelId: event.target.value })} />
+            </Field>
+            <Field label="Channel URL">
+              <input className="field-input" value={draft.channel.url} onChange={(event) => setChannel({ url: event.target.value })} />
+            </Field>
+          </div>
+        </Panel>
 
-        <section className="liquid-glass-card space-y-3 p-5">
-          <h2 className="text-lg font-bold text-gray-900">Pace</h2>
+        <Panel title="Pace">
           <Field label="Shorts per editor per day">
             <input
               className="field-input"
@@ -121,18 +110,15 @@ const Settings: React.FC = () => {
               }
             />
           </Field>
-          <p className="text-sm text-gray-600">
-            {activeEditors} active {activeEditors === 1 ? "editor" : "editors"} × {draft.cadence.shortsPerEditorPerDay || 0} ={" "}
-            {activeEditors * (Number(draft.cadence.shortsPerEditorPerDay) || 0)}{" "}
-            {activeEditors * (Number(draft.cadence.shortsPerEditorPerDay) || 0) === 1 ? "short" : "shorts"} a day.{" "}
-            {activePartners} active {activePartners === 1 ? "management partner" : "management partners"}.
+          <p className="mt-3 text-sm text-gray-600">
+            {plural(activeEditors, "active editor")} × {perDay} = {plural(activeEditors * perDay, "short")} a day.
           </p>
-        </section>
+        </Panel>
       </div>
 
       <PeopleEditor
         title={`Editors (${activeEditors} active)`}
-        description="Each editor gets their own queue. They see their inspiration links and submit final cuts. Access follows this list as soon as you save."
+        description="Each editor gets their own queue. They see their inspiration links and submit final cuts."
         people={draft.editors}
         onAdd={() => addPerson("editors")}
         onChange={(id, patch) => updatePerson("editors", id, patch)}
@@ -148,10 +134,21 @@ const Settings: React.FC = () => {
       />
 
       <div className="mt-4">
-        <GlassButton tone="primary" type="submit" disabled={saving}>
-          {saving ? "Saving" : "Save settings"}
+        <GlassButton tone="primary" type="submit" disabled={busy !== null}>
+          {busy ? "Saving" : "Save settings"}
         </GlassButton>
       </div>
+
+      <section className="mt-10 border-t border-gray-200 pt-6">
+        <h2 className="text-lg font-bold text-gray-900">Testing mode</h2>
+        <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-gray-700">
+          <input type="checkbox" checked={testingTools} onChange={(event) => setTestingTools(event.target.checked)} />
+          Show testing tools
+        </label>
+        <p className="mt-1 text-sm text-gray-600">
+          View the dashboard as an editor or the management partner, and turn on read-only sample data. Applies to this device only, no save needed.
+        </p>
+      </section>
     </form>
   );
 };
@@ -189,31 +186,40 @@ function PeopleEditor({
   onRemove: (id: string) => void;
 }) {
   return (
-    <section className="liquid-glass-card mt-4 p-5">
+    <section className="liquid-glass-card mt-4 p-5 sm:p-6">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-gray-900">{title}</h2>
           <p className="mt-1 text-sm text-gray-600">{description}</p>
         </div>
-        <GlassButton type="button" onClick={onAdd}>
-          Add
-        </GlassButton>
+        <GlassButton onClick={onAdd}>Add</GlassButton>
       </div>
       <div className="space-y-3">
         {people.map((person) => (
-          <div key={person.id} className="grid gap-2 rounded-lg border border-gray-200 p-3 md:grid-cols-[1fr_1.4fr_auto_auto]">
-            <input className="field-input" value={person.name} onChange={(event) => onChange(person.id, { name: event.target.value })} />
+          <div key={person.id} className="grid items-center gap-2 rounded-lg border border-gray-200 p-3 md:grid-cols-[1fr_1.4fr_auto_auto]">
+            <input
+              className="field-input"
+              aria-label="Name"
+              value={person.name}
+              onChange={(event) => onChange(person.id, { name: event.target.value })}
+            />
             <input
               className="field-input"
               type="email"
+              aria-label="Google account email"
               placeholder="Google account email"
               value={person.email}
               onChange={(event) => onChange(person.id, { email: event.target.value })}
             />
-            <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">
-              <input type="checkbox" checked={person.active} onChange={(event) => onChange(person.id, { active: event.target.checked })} />
-              Active
-            </label>
+            <div className="flex items-center justify-between gap-3 md:contents">
+              <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">
+                <input type="checkbox" checked={person.active} onChange={(event) => onChange(person.id, { active: event.target.checked })} />
+                Active
+              </label>
+              <GlassButton tone="danger" onClick={() => onRemove(person.id)}>
+                Remove
+              </GlassButton>
+            </div>
             <p className="text-xs text-gray-500 md:col-span-4">
               {!person.email.trim()
                 ? "No email yet, so no access."
@@ -221,9 +227,6 @@ function PeopleEditor({
                   ? "Has access."
                   : "Inactive: no access, history kept."}
             </p>
-            <GlassButton type="button" tone="danger" onClick={() => onRemove(person.id)}>
-              Remove
-            </GlassButton>
           </div>
         ))}
       </div>
