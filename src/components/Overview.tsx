@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { activePeople, canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { formatMoney, formatViews, plural } from "../lib/format";
-import { editorRoster, isAwaitingUpload, isOpenLink, sumTotals, totalsForEditor } from "../lib/stats";
+import { editorRoster, isOpenLink, isWaitingToPost, needsChanges, sumTotals, totalsForEditor } from "../lib/stats";
 import { InspirationRecord, Person, VideoRecord } from "../types";
 import { PageIntro, StatCard } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
@@ -17,8 +17,9 @@ const Overview: React.FC = () => {
     [config.editors, inspirations, oversee, videos]
   );
   const totals = useMemo(() => sumTotals(videos), [videos]);
-  const waiting = videos.filter(isAwaitingUpload);
+  const waiting = videos.filter(isWaitingToPost);
   const needsReview = waiting.filter((video) => video.review.state === "pending").length;
+  const changesRequested = videos.filter(needsChanges).length;
   const openLinks = inspirations.filter(isOpenLink);
   const perDay = config.cadence.shortsPerEditorPerDay;
 
@@ -36,7 +37,12 @@ const Overview: React.FC = () => {
         <StatCard
           label="Waiting to post"
           value={String(waiting.length)}
-          detail={needsReview ? `${plural(needsReview, "cut")} to review` : "Nothing to review"}
+          detail={[
+            needsReview ? `${plural(needsReview, "cut")} to review` : "Nothing to review",
+            changesRequested ? `${changesRequested} ${changesRequested === 1 ? "needs" : "need"} changes` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
         <StatCard
           label="Daily shorts"
@@ -86,6 +92,7 @@ function EditorCards({
         const editorTotals = totalsForEditor(videos, editor.id);
         const editorLinks = openLinks.filter((item) => item.editorId === editor.id).length;
         const editorWaiting = waiting.filter((video) => video.editorId === editor.id).length;
+        const editorChanges = videos.filter((video) => video.editorId === editor.id && needsChanges(video)).length;
         return (
           <motion.article
             key={editor.id}
@@ -112,6 +119,7 @@ function EditorCards({
             </dl>
             <p className="mt-4 text-sm text-gray-600">
               Queue: {plural(editorLinks, "link")} to copy · {plural(editorWaiting, "cut")} to post
+              {editorChanges ? ` · ${editorChanges} ${editorChanges === 1 ? "needs" : "need"} changes` : ""}
             </p>
           </motion.article>
         );

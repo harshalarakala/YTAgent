@@ -13,6 +13,7 @@ import {
 } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { DEFAULT_CONFIG, withDerivedEmails } from "../config/defaults";
+import { videoContentType } from "../lib/videoFile";
 import {
   DashboardConfig,
   InspirationPatch,
@@ -111,7 +112,7 @@ export async function uploadFinalCut(
   if (!user) throw new Error("Sign in before uploading a final cut.");
   const storagePath = `ytagent/final-cuts/${user.uid}/${videoId}/${safeFileName(file.name)}`;
   const task = uploadBytesResumable(ref(storage, storagePath), file, {
-    contentType: file.type || "video/mp4",
+    contentType: videoContentType(file) ?? "video/mp4",
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -127,6 +128,22 @@ export async function uploadFinalCut(
   });
 
   return { storagePath };
+}
+
+/** An editor's fix for a cut with changes requested: replaces the file and sends it back to review. */
+export async function resubmitFinalCut(video: VideoRecord, file: File, onProgress: (percent: number) => void): Promise<void> {
+  const { storagePath } = await uploadFinalCut(video.id, file, onProgress);
+  const now = new Date().toISOString();
+  await updateDoc(doc(VIDEOS, video.id), {
+    storagePath,
+    fileName: file.name,
+    sizeBytes: file.size,
+    contentType: videoContentType(file) ?? "video/mp4",
+    submittedAt: now,
+    status: "submitted",
+    review: emptyReview(),
+    updatedAt: now,
+  });
 }
 
 export async function createVideo(record: VideoRecord): Promise<void> {
@@ -271,7 +288,7 @@ export function buildVideoRecord(input: {
     review: emptyReview(),
     fileName: input.file.name,
     storagePath: input.storagePath,
-    contentType: input.file.type || "video/mp4",
+    contentType: videoContentType(input.file) ?? "video/mp4",
     sizeBytes: input.file.size,
     youtube: emptyYouTube(input.channelId),
     createdAt: now,

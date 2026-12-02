@@ -4,11 +4,13 @@ import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import { dateInputToIso, formatBytes, formatDate, formatDateTime, plural, todayInputValue } from "../lib/format";
-import { compareNewest, editorLabel, editorRoster, isAwaitingUpload, isOpenLink } from "../lib/stats";
+import { compareNewest, editorLabel, editorRoster, isAwaitingUpload, isOpenLink, isWaitingToPost } from "../lib/stats";
+import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
 import {
   createInspiration,
   deleteInspiration,
   openFinalCut,
+  resubmitFinalCut,
   reviewVideo,
   updateInspiration,
   updateVideo,
@@ -32,7 +34,7 @@ const Queue: React.FC = () => {
 
   const editor = editors.find((person) => person.id === editorId) ?? null;
   const openLinks = (id: string) => inspirations.filter((item) => item.editorId === id && isOpenLink(item)).length;
-  const waitingCuts = (id: string) => videos.filter((video) => video.editorId === id && isAwaitingUpload(video)).length;
+  const waitingCuts = (id: string) => videos.filter((video) => video.editorId === id && isWaitingToPost(video)).length;
 
   const body =
     role === "owner"
@@ -204,6 +206,8 @@ function InspirationCard({ item, role }: { item: InspirationRecord; role: Role }
 function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
   const { busy, run } = useAsyncAction();
   const reviewer = canOversee(role);
+  const changesRequested = video.review.state === "changes_requested";
+  const posting = video.youtube.uploadState === "queued" || video.youtube.uploadState === "uploading";
 
   return (
     <article className="liquid-glass-card p-5">
@@ -224,8 +228,8 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
         </p>
       ) : null}
       {video.review.note && !reviewer ? (
-        <p className="mt-3 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700">
-          <span className="font-semibold">Review:</span> {video.review.note}
+        <p className={`mt-3 rounded-md px-3 py-2 text-sm ${changesRequested ? "bg-red-50 text-red-700" : "bg-gray-50 text-gray-700"}`}>
+          <span className="font-semibold">{changesRequested ? "Changes requested:" : "Review:"}</span> {video.review.note}
         </p>
       ) : null}
       <div className="mt-4">
@@ -233,9 +237,47 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
           {busy ? "Opening" : "Open final cut"}
         </GlassButton>
       </div>
+      {role === "editor" && changesRequested && !posting && <ResubmitCut video={video} />}
       {reviewer && <ReviewForm video={video} />}
       {role === "owner" && <UploadControls video={video} />}
     </article>
+  );
+}
+
+function ResubmitCut({ video }: { video: VideoRecord }) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const { run } = useAsyncAction();
+
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    const problem = videoFileProblem(file);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setProgress(0);
+    await run("resubmit", () => resubmitFinalCut(video, file, setProgress), "Fixed version sent for review", "Upload failed");
+    setProgress(null);
+  };
+
+  return (
+    <div className="mt-4 rounded-lg border border-dashed border-gray-300 p-4">
+      <p className="text-sm font-semibold text-gray-900">Upload a fixed version</p>
+      <p className="mt-1 text-sm text-gray-600">It replaces this cut and goes back for review.</p>
+      <label className="mt-3 inline-block cursor-pointer rounded-md text-sm font-semibold text-gray-900 underline focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gray-900">
+        {progress !== null ? `Uploading ${progress}%` : "Choose the fixed file"}
+        <input
+          className="sr-only"
+          type="file"
+          accept={VIDEO_ACCEPT}
+          disabled={progress !== null}
+          onChange={(event) => {
+            choose(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+      </label>
+    </div>
   );
 }
 

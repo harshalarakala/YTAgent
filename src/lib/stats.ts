@@ -80,6 +80,15 @@ export function isAwaitingUpload(video: VideoRecord): boolean {
   return video.status === "submitted" || video.status === "ready" || video.status === "queued";
 }
 
+/** Awaiting upload, but back with the editor until they resubmit. */
+export function needsChanges(video: VideoRecord): boolean {
+  return isAwaitingUpload(video) && video.review.state === "changes_requested";
+}
+
+export function isWaitingToPost(video: VideoRecord): boolean {
+  return isAwaitingUpload(video) && video.review.state !== "changes_requested";
+}
+
 export function isOpenLink(item: InspirationRecord): boolean {
   return item.status === "assigned" || item.status === "in_progress";
 }

@@ -8,7 +8,7 @@ YTAgent uses the existing Firebase project `personalwebsite-85df2` and the named
 | --- | --- | --- |
 | Owner (`harshal.arakala@gmail.com`) | Everything | Settings, inspiration links, reviews, upload status, views, revenue |
 | Management partner | Every queue, video, view count, and payment | Reviews only (approve or request changes, with a note) |
-| Editor | Their own queue and their own shorts | Submit final cuts, mark their inspiration links as editing or submitted |
+| Editor | Their own queue and their own shorts | Submit final cuts, upload a fixed version when changes are requested, mark their inspiration links as editing or submitted |
 
 ## Authorized domains
 
@@ -74,7 +74,15 @@ match /ytagent_videos/{videoId} {
         && request.resource.data.status == 'submitted'
         && request.resource.data.review.state == 'pending');
   allow update: if isOwner()
-    || (isManagementPartner() && onlyChanges(['review', 'updatedAt']));
+    || (isManagementPartner() && onlyChanges(['review', 'updatedAt']))
+    || (isEditor()
+        && resource.data.editorEmail == email()
+        && resource.data.review.state == 'changes_requested'
+        && resource.data.youtube.uploadState in ['not_started', 'failed']
+        && onlyChanges(['storagePath', 'fileName', 'sizeBytes', 'contentType', 'submittedAt', 'status', 'review', 'updatedAt'])
+        && request.resource.data.storagePath.matches('ytagent/final-cuts/' + request.auth.uid + '/' + videoId + '/.+')
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.review == {'state': 'pending', 'note': '', 'reviewerEmail': null, 'reviewedAt': null});
   allow delete: if isOwner();
 }
 

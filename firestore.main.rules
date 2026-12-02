@@ -69,7 +69,15 @@ service cloud.firestore {
             && request.resource.data.status == 'submitted'
             && request.resource.data.review.state == 'pending');
       allow update: if isOwner()
-        || (ytIsPartner() && onlyChanges(['review', 'updatedAt']));
+        || (ytIsPartner() && onlyChanges(['review', 'updatedAt']))
+        || (ytIsEditor()
+            && resource.data.editorEmail == email()
+            && resource.data.review.state == 'changes_requested'
+            && resource.data.youtube.uploadState in ['not_started', 'failed']
+            && onlyChanges(['storagePath', 'fileName', 'sizeBytes', 'contentType', 'submittedAt', 'status', 'review', 'updatedAt'])
+            && request.resource.data.storagePath.matches('ytagent/final-cuts/' + request.auth.uid + '/' + videoId + '/.+')
+            && request.resource.data.status == 'submitted'
+            && request.resource.data.review == {'state': 'pending', 'note': '', 'reviewerEmail': null, 'reviewedAt': null});
       allow delete: if isOwner();
     }
     match /ytagent_inspirations/{inspirationId} {
