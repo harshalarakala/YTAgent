@@ -10,6 +10,15 @@ export const REGION = "us-central1";
 export const DATABASE = "main";
 export const OWNER_EMAIL = "harshal.arakala@gmail.com";
 export const DASHBOARD_URL = "https://ytagent.harshalarakala.com/";
+const DASHBOARD_ORIGINS = ["https://ytagent.harshalarakala.com", "http://ytagent.harshalarakala.com", "http://localhost:3000"];
+
+export function isDashboardOrigin(value: unknown): value is string {
+  return typeof value === "string" && DASHBOARD_ORIGINS.includes(value);
+}
+
+export function dashboardUrlFor(origin: unknown): string {
+  return isDashboardOrigin(origin) ? `${origin}/` : DASHBOARD_URL;
+}
 
 export const CLIENT_ID = defineSecret("YTAGENT_YOUTUBE_CLIENT_ID");
 export const CLIENT_SECRET = defineSecret("YTAGENT_YOUTUBE_CLIENT_SECRET");

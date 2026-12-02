@@ -76,7 +76,9 @@ export async function linkPostedVideo(video: VideoRecord, linkOrId: string, uplo
 }
 
 export async function connectYouTube(): Promise<void> {
-  const result = await httpsCallable<void, { url: string }>(functions, "ytagentConnectYouTube")();
+  const result = await httpsCallable<{ returnTo: string }, { url: string }>(functions, "ytagentConnectYouTube")({
+    returnTo: window.location.origin,
+  });
   window.location.assign(result.data.url);
 }
 

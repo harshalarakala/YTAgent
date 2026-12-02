@@ -7,6 +7,8 @@ import { youtube } from "@googleapis/youtube";
 import {
   CONFIG_DOC,
   DASHBOARD_URL,
+  dashboardUrlFor,
+  isDashboardOrigin,
   db,
   errorMessage,
   REGION,
@@ -20,8 +22,8 @@ import {
 const STATE_TTL_MS = 10 * 60 * 1000;
 const stateDoc = (state: string) => db.doc(`ytagent_private/oauth_state_${state}`);
 
-function backToDashboard(result: "connected" | "error", detail?: string): string {
-  const url = new URL(DASHBOARD_URL);
+function backToDashboard(dashboardUrl: string, result: "connected" | "error", detail?: string): string {
+  const url = new URL(dashboardUrl);
   url.searchParams.set("youtube", result);
   if (detail) url.searchParams.set("detail", detail.slice(0, 200));
   return url.toString();
@@ -30,7 +32,9 @@ function backToDashboard(result: "connected" | "error", detail?: string): string
 export const ytagentConnectYouTube = onCall({ region: REGION, secrets: SECRETS }, async (request) => {
   requireOwner(request.auth);
   const state = randomBytes(24).toString("hex");
-  await stateDoc(state).set({ createdAt: Date.now(), uid: request.auth?.uid ?? null });
+  const requested = (request.data as { returnTo?: unknown } | null)?.returnTo;
+  const returnOrigin = [request.rawRequest.headers.origin, requested].find(isDashboardOrigin) ?? null;
+  await stateDoc(state).set({ createdAt: Date.now(), uid: request.auth?.uid ?? null, returnOrigin });
 
   const url = oauthClient().generateAuthUrl({
     access_type: "offline",
@@ -46,11 +50,13 @@ export const ytagentYouTubeOAuthCallback = onRequest({ region: REGION, secrets: 
   const state = typeof req.query.state === "string" ? req.query.state : "";
   const code = typeof req.query.code === "string" ? req.query.code : "";
   const denied = typeof req.query.error === "string" ? req.query.error : "";
+  let dashboardUrl = DASHBOARD_URL;
 
   try {
     if (!/^[a-f0-9]{48}$/.test(state)) throw new Error("Missing or invalid sign-in state.");
     const stored = await stateDoc(state).get();
     await stateDoc(state).delete();
+    dashboardUrl = dashboardUrlFor(stored.get("returnOrigin"));
     if (!stored.exists || Date.now() - Number(stored.get("createdAt")) > STATE_TTL_MS) {
       throw new Error("This connect link expired. Start again from Settings.");
     }
@@ -94,10 +100,10 @@ export const ytagentYouTubeOAuthCallback = onRequest({ region: REGION, secrets: 
       updatedAt: new Date().toISOString(),
     }, { merge: true });
 
-    res.redirect(302, backToDashboard("connected"));
+    res.redirect(302, backToDashboard(dashboardUrl, "connected"));
   } catch (error) {
     logger.warn("YouTube connect failed", error);
-    res.redirect(302, backToDashboard("error", errorMessage(error)));
+    res.redirect(302, backToDashboard(dashboardUrl, "error", errorMessage(error)));
   }
 });
 
