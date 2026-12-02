@@ -12,9 +12,12 @@ Subdomain hosting matches [TelepromptX](https://github.com/harshalarakala/Telepr
 
 ```bash
 npm install --legacy-peer-deps
+cp .env.example .env
 npm start
 npm run build
 ```
+
+Set `REACT_APP_FIREBASE_API_KEY` in `.env`. That file is not committed. Create React App inlines it when you start or build.
 
 `npm run build` writes the static site into `docs/`, including the CNAME file. Commit `docs/` and push `main`.
 

@@ -4,8 +4,13 @@ import { getFirestore } from "firebase/firestore";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 
+const apiKey = process.env.REACT_APP_FIREBASE_API_KEY;
+if (!apiKey) {
+  throw new Error("Missing REACT_APP_FIREBASE_API_KEY. Add it to .env.");
+}
+
 const firebaseConfig = {
-  apiKey: "AIzaSyD-OVk3DWVJXZYHK6kDvT9vjnjJ1JkXsaU",
+  apiKey,
   authDomain: "personalwebsite-85df2.firebaseapp.com",
   projectId: "personalwebsite-85df2",
   storageBucket: "personalwebsite-85df2.firebasestorage.app",
