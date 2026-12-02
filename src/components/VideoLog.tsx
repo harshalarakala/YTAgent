@@ -25,6 +25,7 @@ const STATUSES = Object.keys(STATUS_LABELS) as VideoStatus[];
 const VideoLog: React.FC = () => {
   const { config, videos, unclaimedVideos, role, currentEditor } = useDashboard();
   const [editorId, setEditorId] = useState("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const claimed = useMemo(() => videos.filter((video) => video.editorEmail), [videos]);
   const unclaimed = role === "editor" ? unclaimedVideos : videos.filter((video) => !video.editorEmail);
   const running = useMemo(() => runningViewsByVideo([...claimed, ...unclaimed]), [claimed, unclaimed]);
@@ -64,21 +65,19 @@ const VideoLog: React.FC = () => {
         <section className="mb-8">
           <h2 className="mb-1 text-xl font-extrabold text-gray-900">Unclaimed on {config.channel.name}</h2>
           <p className="mb-3 text-sm text-gray-600">Claim the ones you made. {currentEditor ? "" : "Your editor profile has no email yet, so claiming is off."}</p>
-          <div className="space-y-3">
-            {unclaimed.sort(compareNewest).map((video) => (
-              <VideoRow key={video.id} video={video} runningViews={running.get(video.id) ?? video.views} canEdit={false} />
-            ))}
-          </div>
+          <ShortGrid
+            videos={[...unclaimed].sort(compareNewest)}
+            running={running}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            canEdit={false}
+          />
         </section>
       ) : null}
       {ordered.length === 0 ? (
         <EmptyState>No shorts yet. Final cuts show up here after an editor submits one.</EmptyState>
       ) : (
-        <div className="space-y-3">
-          {ordered.map((video) => (
-            <VideoRow key={video.id} video={video} runningViews={running.get(video.id) ?? video.views} canEdit={role === "owner"} />
-          ))}
-        </div>
+        <ShortGrid videos={ordered} running={running} selectedId={selectedId} onSelect={setSelectedId} canEdit={role === "owner"} />
       )}
     </div>
   );
@@ -119,74 +118,132 @@ function AssignEditor({ video }: { video: VideoRecord }) {
   );
 }
 
-function VideoRow({ video, runningViews, canEdit }: { video: VideoRecord; runningViews: number; canEdit: boolean }) {
-  const [open, setOpen] = useState(false);
-  const link = youtubeUrl(video);
-  const details = [
-    video.youtube.syncedAt
-      ? `${formatViews(video.youtube.likes)} likes · ${formatViews(video.youtube.comments)} comments · synced ${formatDateTime(video.youtube.syncedAt)}`
-      : null,
-    video.revenueSource === "youtube"
-      ? `Revenue from YouTube${video.revenueManualCents ? ` (replaced ${formatMoney(video.revenueManualCents)} entered by hand)` : ""}`
-      : "Revenue entered by hand",
-  ].filter(Boolean);
+function ShortGrid({
+  videos,
+  running,
+  selectedId,
+  onSelect,
+  canEdit,
+}: {
+  videos: VideoRecord[];
+  running: Map<string, number>;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  canEdit: boolean;
+}) {
+  const selected = videos.find((video) => video.id === selectedId) ?? null;
+  return (
+    <div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {videos.map((video) => (
+          <ShortCard key={video.id} video={video} selected={video.id === selectedId} onSelect={() => onSelect(video.id === selectedId ? null : video.id)} />
+        ))}
+      </div>
+      {selected ? (
+        <ShortDetail video={selected} runningViews={running.get(selected.id) ?? selected.views} canEdit={canEdit} onClose={() => onSelect(null)} />
+      ) : null}
+    </div>
+  );
+}
+
+function posterSources(videoId: string | null): string[] {
+  if (!videoId) return [];
+  return [`https://i.ytimg.com/vi/${videoId}/oardefault.jpg`, `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`];
+}
+
+function ShortCard({ video, selected, onSelect }: { video: VideoRecord; selected: boolean; onSelect: () => void }) {
+  const sources = posterSources(video.youtube.videoId);
+  const [source, setSource] = useState(0);
+  const src = sources[source];
 
   return (
-    <article className="liquid-glass-card p-4 sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-gray-900 text-left shadow-sm ring-2 ring-offset-2 ${selected ? "ring-gray-900" : "ring-transparent"}`}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover"
+          onError={() => setSource((current) => current + 1)}
+        />
+      ) : (
+        <span className="absolute inset-0 bg-gradient-to-b from-gray-600 to-gray-900" />
+      )}
+      <span className="absolute inset-x-0 top-0 flex flex-wrap gap-1 p-2">
+        <StatusBadge status={video.status} />
+        {video.youtube.privacyStatus && video.youtube.privacyStatus !== "public" ? (
+          <span className="inline-flex rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">{video.youtube.privacyStatus}</span>
+        ) : null}
+      </span>
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3 text-white">
+        <span className="line-clamp-2 block text-sm font-bold leading-snug">{video.title}</span>
+        <span className="mt-1 block text-xs font-semibold">
+          {formatViews(video.views)} views · {formatMoney(video.revenueCents)}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-white/75">
+          {video.editorName || "Unclaimed"} · {formatDate(video.uploadDate || video.submittedAt)}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function ShortDetail({
+  video,
+  runningViews,
+  canEdit,
+  onClose,
+}: {
+  video: VideoRecord;
+  runningViews: number;
+  canEdit: boolean;
+  onClose: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const link = youtubeUrl(video);
+
+  return (
+    <section className="liquid-glass-card mt-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold text-gray-900">{video.title}</h2>
-            <StatusBadge status={video.status} />
             <ReviewBadge state={video.review.state} />
           </div>
           <p className="mt-1 text-sm text-gray-600">
-            {video.editorName || "Unclaimed"} · {formatDate(video.uploadDate || video.submittedAt)}
+            {video.editorName || "Unclaimed"} · {formatDate(video.uploadDate || video.submittedAt)} · running {formatViews(runningViews)}
+          </p>
+          <p className="mt-1 text-xs text-gray-500">
+            {video.youtube.syncedAt
+              ? `${formatViews(video.youtube.likes)} likes · ${formatViews(video.youtube.comments)} comments · synced ${formatDateTime(video.youtube.syncedAt)} · `
+              : ""}
+            {video.revenueSource === "youtube"
+              ? `Revenue from YouTube${video.revenueManualCents ? ` (replaced ${formatMoney(video.revenueManualCents)} entered by hand)` : ""}`
+              : "Revenue entered by hand"}
           </p>
         </div>
-        <dl className="grid shrink-0 grid-cols-3 gap-4 text-sm sm:text-right">
-          <div>
-            <dt className="text-gray-500">Views</dt>
-            <dd className="font-bold text-gray-900">{formatViews(video.views)}</dd>
-          </div>
-          <div>
-            <dt className="text-gray-500">Running</dt>
-            <dd className="font-bold text-gray-900">{formatViews(runningViews)}</dd>
-          </div>
-          <div>
-            <dt className="text-gray-500">Revenue</dt>
-            <dd className="font-bold text-gray-900">{formatMoney(video.revenueCents)}</dd>
-          </div>
-        </dl>
-      </div>
-      <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-gray-500">
-        {link ? (
-          <>
-            <a className="font-semibold text-gray-900 underline" href={link} target="_blank" rel="noreferrer">
-              Watch on YouTube
+        <div className="flex flex-wrap gap-2">
+          {link ? (
+            <a className="liquid-glass-button inline-flex items-center px-4 py-2 text-sm font-semibold text-gray-700" href={link} target="_blank" rel="noreferrer">
+              <span>Watch</span>
             </a>
-            {video.youtube.privacyStatus && video.youtube.privacyStatus !== "public" ? <span>({video.youtube.privacyStatus})</span> : null}
-            <span>·</span>
-          </>
-        ) : null}
-        {details.map((detail, index) => (
-          <React.Fragment key={detail}>
-            {index > 0 ? <span>·</span> : null}
-            <span>{detail}</span>
-          </React.Fragment>
-        ))}
-      </p>
-      {video.youtube.uploadError && video.youtube.videoId ? (
-        <p className="mt-2 text-xs text-red-700">{video.youtube.uploadError}</p>
-      ) : null}
+          ) : null}
+          <GlassButton onClick={onClose}>Close</GlassButton>
+        </div>
+      </div>
+      {video.youtube.uploadError && video.youtube.videoId ? <p className="mt-3 text-xs text-red-700">{video.youtube.uploadError}</p> : null}
       {!video.editorEmail ? <AssignEditor video={video} /> : null}
       {canEdit && (
-        <div className="mt-3">
-          <GlassButton onClick={() => setOpen((value) => !value)}>{open ? "Close" : "Edit"}</GlassButton>
-          {open && <EditForm video={video} onDone={() => setOpen(false)} />}
+        <div className="mt-4">
+          <GlassButton onClick={() => setOpen((value) => !value)}>{open ? "Close edit" : "Edit"}</GlassButton>
+          {open ? <EditForm video={video} onDone={() => setOpen(false)} /> : null}
         </div>
       )}
-    </article>
+    </section>
   );
 }
 
