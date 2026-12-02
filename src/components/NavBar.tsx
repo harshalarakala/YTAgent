@@ -38,8 +38,8 @@ const NavBar: React.FC = () => {
 
   const tabClass = (section: string) => {
     const active = state.currentSection === section;
-    return `w-full cursor-pointer rounded-full py-3 text-center lg:w-auto lg:px-3 lg:py-1.5 ${
-      active ? "bg-gray-900 text-base font-semibold text-white" : "text-base font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+    return `w-full cursor-pointer py-3 text-center text-sm lg:w-auto lg:px-3 lg:py-1.5 ${
+      active ? "font-semibold text-gray-900" : "text-gray-500 hover:text-gray-900"
     }`;
   };
 
@@ -62,13 +62,13 @@ const NavBar: React.FC = () => {
 
       <nav
         id="ytagent-nav"
-        className={`lg:flex lg:h-16 lg:items-center lg:border-b lg:border-gray-200 lg:bg-white lg:shadow-sm ${
+        className={`lg:flex lg:h-16 lg:items-center lg:border-b lg:border-gray-200 lg:bg-white ${
           isOpen ? "flex h-screen w-screen flex-col overflow-y-auto bg-white" : "hidden lg:flex"
         }`}
       >
         <button
           type="button"
-          className="rounded-md px-6 pt-6 text-left text-base font-extrabold text-gray-900 lg:pt-0"
+          className="rounded-md px-6 pt-6 text-left text-sm font-semibold text-gray-900 lg:pt-0"
           onClick={() => go("overview")}
         >
           {config.channel.name}

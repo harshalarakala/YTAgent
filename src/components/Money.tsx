@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
-import { formatDateTime, formatMoney, formatViews, plural } from "../lib/format";
+import { formatMoney, formatViews, plural } from "../lib/format";
 import {
   buildMoney,
   earnedFor,
@@ -74,17 +74,10 @@ const Money: React.FC = () => {
     <div>
       <PageIntro
         title="Money"
-        body={
-          oversee
-            ? "What the channel earned in each month, then who it belongs to. Months follow YouTube, which uses Pacific Time."
-            : "What your shorts earned in each month, from YouTube."
-        }
+        body={oversee ? "What the channel earned each month, and who it belongs to." : "What your shorts earned each month."}
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-gray-600">
-          {finance?.available && finance.updatedAt ? `YouTube figures as of ${formatDateTime(finance.updatedAt)}.` : "Monthly figures arrive on the next sync."}
-        </p>
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
         <GlassButton onClick={download} disabled={!report.months.length}>
           Download CSV
         </GlassButton>
@@ -104,42 +97,37 @@ const Money: React.FC = () => {
       ) : null}
 
       <div className="mb-4">
-        <StatCard label="Total earned" value={formatMoney(lifetime)} detail={totalEarnedDetail(lifetime, totals.allTimeCents, scope)} />
+        <StatCard label="Total earned" value={formatMoney(lifetime)} detail={totalEarnedDetail(lifetime, totals.allTimeCents)} />
       </div>
 
       <h2 className="text-lg font-bold text-gray-900">Monthly YouTube figures</h2>
-      <p className="mt-1 text-sm text-gray-600">Each card is a total from YouTube's monthly reports.</p>
       <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label={report.thisMonth?.partial ? "This month so far on YouTube" : "This month on YouTube"}
           value={formatMoney(totals.thisMonthCents)}
-          detail="YouTube monthly figure"
         />
         <StatCard
           label="Last full month on YouTube"
           value={formatMoney(totals.lastFullCents)}
-          detail={report.lastFullMonth ? monthLabel(report.lastFullMonth.month) : "No finished YouTube month yet"}
+          detail={report.lastFullMonth ? monthLabel(report.lastFullMonth.month) : undefined}
         />
         <StatCard
           label="All time in months"
           value={formatMoney(totals.allTimeCents)}
-          detail={
-            totals.averageFullCents !== null
-              ? `YouTube months added together · ${formatMoney(totals.averageFullCents)} average full month`
-              : "YouTube months added together"
-          }
+          detail={totals.averageFullCents !== null ? `${formatMoney(totals.averageFullCents)} average full month` : undefined}
         />
         <StatCard
           label="Best full month on YouTube"
           value={totals.best ? formatMoney(earnedFor(totals.best, scope)) : "—"}
-          detail={totals.best ? monthLabel(totals.best.month) : "Needs a finished YouTube month"}
+          detail={totals.best ? monthLabel(totals.best.month) : undefined}
         />
       </div>
 
       {report.months.length === 0 ? (
         <p className="mt-8 text-sm text-gray-600">
-          The monthly report is saved on the next sync. YouTube needs the Partner Program before it sends monthly earnings.
-          {report.manualLifetimeCents ? ` ${formatMoney(report.manualLifetimeCents)} was entered by hand and has no month, so it stays in Total earned.` : ""}
+          {report.manualLifetimeCents
+            ? `No monthly report yet; ${formatMoney(report.manualLifetimeCents)} entered by hand stays in Total earned.`
+            : "No monthly report yet."}
         </p>
       ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
@@ -191,18 +179,15 @@ const Money: React.FC = () => {
       <RevenueBreakdown videos={videos} scope={scope} monthlyCents={totals.allTimeCents} />
       <EditorComparison videos={videos} report={report} roster={roster} oversee={oversee} />
       <LifetimeShorts videos={videos} scope={scope} />
-      <Notes reportManual={report.manualLifetimeCents} oversee={oversee} hasGap={report.months.some((item) => item.gapCents)} />
     </div>
   );
 };
 
-function totalEarnedDetail(lifetime: number, monthlyCents: number, scope: string): string {
+function totalEarnedDetail(lifetime: number, monthlyCents: number): string | undefined {
   const notInAMonth = lifetime - monthlyCents;
   if (notInAMonth > 0) return `${formatMoney(notInAMonth)} is not in a month yet.`;
-  if (notInAMonth < 0) {
-    return `YouTube's months add up to ${formatMoney(monthlyCents)}. That is ${formatMoney(-notInAMonth)} above Total earned.`;
-  }
-  return scope === "all" ? "Same total as the main page. It adds up every short." : "This adds up every short in this view.";
+  if (notInAMonth < 0) return `${formatMoney(-notInAMonth)} more in YouTube's months.`;
+  return undefined;
 }
 
 function linesForYear(
@@ -257,7 +242,6 @@ function MonthDetail({
   year: string;
   yearLines: YearLine[];
 }) {
-  const change = month.channelCents !== null && month.trackedCents !== month.channelCents;
   return (
     <section className="liquid-glass-card p-5">
       <h2 className="text-lg font-bold text-gray-900">{monthLabel(month.month, month.partial)}</h2>
@@ -297,11 +281,8 @@ function MonthDetail({
         ) : null}
       </ul>
       {month.manualPostedCents ? (
-        <p className="mt-4 text-sm text-gray-600">
-          {formatMoney(month.manualPostedCents)} was typed in by hand on shorts posted this month. That is not money earned during the month, so it is not in the total above.
-        </p>
+        <p className="mt-4 text-sm text-gray-600">{formatMoney(month.manualPostedCents)} typed in by hand is not in the month total.</p>
       ) : null}
-      {change && oversee ? <p className="mt-2 text-xs text-gray-500">YouTube's channel total and the shorts in this log differ by {formatMoney(month.gapCents ?? 0)}.</p> : null}
       {shorts.length ? (
         <div className="mt-4 border-t border-gray-200 pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Shorts that earned</p>
@@ -331,23 +312,6 @@ function MonthDetail({
         </div>
       ) : null}
     </section>
-  );
-}
-
-function Notes({ reportManual, oversee, hasGap }: { reportManual: number; oversee: boolean; hasGap: boolean }) {
-  const notes = [
-    "YouTube revises a month for about two days, and again after month-end, so a finished month can still change.",
-    "Assigning or claiming a short moves all of its past months to that editor. Earnings are not split by who owned it at the time.",
-    reportManual ? `${formatMoney(reportManual)} entered by hand has no month, so it is kept out of the monthly totals.` : "",
-    oversee && hasGap ? "Not in this log is channel money from videos the sync has not imported, such as anything older than the latest 500 or longer than 3 minutes." : "",
-    "A negative month is a YouTube adjustment, not a bug.",
-  ].filter(Boolean);
-  return (
-    <ul className="mt-6 space-y-1 text-xs text-gray-500">
-      {notes.map((note) => (
-        <li key={note}>{note}</li>
-      ))}
-    </ul>
   );
 }
 

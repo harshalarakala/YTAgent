@@ -3,7 +3,8 @@ import { toast } from "react-toastify";
 import { canOversee } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
-import { dateInputToIso, formatBytes, formatDate, formatDateTime, parseLinkInput, plural, todayInputValue } from "../lib/format";
+import { dateInputToIso, formatBytes, formatDate, formatDateTime, parseLinkInput, todayInputValue } from "../lib/format";
+import { scheduleTooSoon } from "../lib/posting";
 import { compareNewest, editorLabel, editorRoster, formatPace, isAwaitingUpload, isOpenLink, isWaitingToPost, paceForEditor } from "../lib/stats";
 import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
 import {
@@ -38,10 +39,10 @@ const Queue: React.FC = () => {
 
   const body =
     role === "owner"
-      ? "Send each editor links to copy, review their final cuts, and post them to YouTube."
+      ? "Send links, review cuts, and post them."
       : role === "management_partner"
-        ? "Each editor's links and the cuts waiting to be posted. Approve a cut or ask for changes."
-        : "Links to copy, and your final cuts waiting to be posted.";
+        ? "Review each editor's links and cuts."
+        : "Your links and cuts waiting to post.";
 
   return (
     <WorkSection title={role === "editor" ? "Your queue" : "Queues"} body={body}>
@@ -89,17 +90,13 @@ function EditorQueue({ editor, role }: { editor: Person; role: Role }) {
     <div className="grid gap-8 xl:grid-cols-2 xl:gap-6">
       {pace ? <p className="text-sm text-gray-600 xl:col-span-2">{formatPace(pace)}</p> : null}
       <section>
-        <div className="mb-1 flex items-center justify-between gap-3">
+        <div className={`flex items-center justify-between gap-3 ${editor.active ? "mb-4" : "mb-1"}`}>
           <h2 className="text-xl font-extrabold text-gray-900">Inspiration links</h2>
           <button type="button" className="rounded-md text-sm font-semibold text-gray-600 hover:text-gray-900" onClick={() => setShowDone((value) => !value)}>
             {showDone ? "Hide finished" : "Show finished"}
           </button>
         </div>
-        <p className="mb-4 text-sm text-gray-600">
-          {editor.active
-            ? `${editor.name} makes ${plural(config.cadence.shortsPerEditorPerDay, "short")} a day. Oldest link first.`
-            : `${editor.name} no longer has access. Post or skip what's left here.`}
-        </p>
+        {editor.active ? null : <p className="mb-4 text-sm text-gray-600">{editor.name} is inactive. Post or skip what's left.</p>}
         {role === "owner" && editor.active && <AddInspiration editor={editor} />}
         <div className="space-y-3">
           {links.length === 0 ? (
@@ -149,12 +146,12 @@ function AddInspiration({ editor }: { editor: Person }) {
   };
 
   return (
-    <form onSubmit={add} className="liquid-glass-card mb-4 space-y-3 p-4">
-      <Field label={`Send ${editor.name} a video to copy`}>
+    <form onSubmit={add} className="mb-4 space-y-3">
+      <Field label="Link">
         <input className="field-input" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.youtube.com/shorts/..." />
       </Field>
-      <Field label="Note (optional)">
-        <input className="field-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="What to keep, what to change" />
+      <Field label="Note">
+        <input className="field-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional" />
       </Field>
       <GlassButton tone="primary" type="submit" disabled={busy !== null}>
         {busy ? "Adding" : "Add to queue"}
@@ -248,6 +245,7 @@ function CutCard({ video, role }: { video: VideoRecord; role: Role }) {
 
 function ResubmitCut({ video }: { video: VideoRecord }) {
   const [progress, setProgress] = useState<number | null>(null);
+  const [fileName, setFileName] = useState("");
   const { run } = useAsyncAction();
 
   const choose = async (file: File | undefined) => {
@@ -257,28 +255,35 @@ function ResubmitCut({ video }: { video: VideoRecord }) {
       toast.error(problem);
       return;
     }
+    setFileName(file.name);
     setProgress(0);
     await run("resubmit", () => resubmitFinalCut(video, file, setProgress), "Fixed version sent for review", "Upload failed");
     setProgress(null);
+    setFileName("");
   };
 
   return (
-    <div className="mt-4 rounded-lg border border-dashed border-gray-300 p-4">
-      <p className="text-sm font-semibold text-gray-900">Upload a fixed version</p>
-      <p className="mt-1 text-sm text-gray-600">It replaces this cut and goes back for review.</p>
-      <label className="mt-3 inline-block cursor-pointer rounded-md text-sm font-semibold text-gray-900 underline focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gray-900">
-        {progress !== null ? `Uploading ${progress}%` : "Choose the fixed file"}
-        <input
-          className="sr-only"
-          type="file"
-          accept={VIDEO_ACCEPT}
-          disabled={progress !== null}
-          onChange={(event) => {
-            choose(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
-      </label>
+    <div className="mt-4">
+      <Field label="Resubmit">
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            className="block text-sm text-gray-700"
+            type="file"
+            accept={VIDEO_ACCEPT}
+            disabled={progress !== null}
+            onChange={(event) => {
+              choose(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+          {fileName ? (
+            <span className="min-w-0 break-all text-sm text-gray-600">
+              {fileName}
+              {progress !== null ? ` · Uploading ${progress}%` : ""}
+            </span>
+          ) : null}
+        </div>
+      </Field>
     </div>
   );
 }
@@ -291,8 +296,8 @@ function ReviewForm({ video }: { video: VideoRecord }) {
     run(state, () => reviewVideo(video.id, state, note), state === "approved" ? "Approved" : "Changes requested", "Could not save the review");
 
   return (
-    <div className="mt-5 space-y-3 border-t border-gray-200 pt-4">
-      <Field label="Review note for the editor">
+    <div className="mt-4 space-y-3">
+      <Field label="Note">
         <textarea className="field-input min-h-[72px]" value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">
@@ -341,7 +346,7 @@ function UploadControls({ video }: { video: VideoRecord }) {
 
   const post = () => {
     const scheduled = publishAt ? new Date(publishAt) : null;
-    if (scheduled && scheduled.getTime() < Date.now() + 15 * 60 * 1000) {
+    if (scheduled && scheduleTooSoon(scheduled.toISOString())) {
       toast.error("Schedule at least 15 minutes ahead, or leave Publish at empty to post now.");
       return;
     }
@@ -355,14 +360,14 @@ function UploadControls({ video }: { video: VideoRecord }) {
 
   if (posting) {
     return (
-      <div className="mt-5 border-t border-gray-200 pt-4 text-sm text-gray-700">
+      <div className="mt-4 text-sm text-gray-700">
         <p className="font-semibold text-gray-900">
           {stuck ? "This upload looks stuck" : uploading ? "Uploading to YouTube…" : "Waiting to upload…"}
         </p>
         <p className="mt-1">
           {stuck
-            ? `It started ${startedAt ? formatDateTime(startedAt) : "a while ago"} and hasn't finished. Reset it to post again or paste the link.`
-            : "This card moves to Videos with its link once YouTube has the file."}
+            ? `Started ${startedAt ? formatDateTime(startedAt) : "a while ago"}. Reset to post again or paste the link.`
+            : "Moves to Videos once YouTube has the file."}
         </p>
         {stuck ? (
           <GlassButton className="mt-3" disabled={busy !== null} onClick={reset}>
@@ -374,7 +379,7 @@ function UploadControls({ video }: { video: VideoRecord }) {
   }
 
   return (
-    <div className="mt-5 space-y-4 border-t border-gray-200 pt-4">
+    <div className="mt-4 space-y-4">
       <p className="text-sm font-semibold text-gray-900">Post to {config.channel.name}</p>
       {video.youtube.uploadState === "failed" && video.youtube.uploadError ? (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">Last attempt failed: {video.youtube.uploadError}</p>
@@ -419,25 +424,20 @@ function UploadControls({ video }: { video: VideoRecord }) {
         </p>
       ) : null}
 
-      <div className="space-y-3 rounded-lg border border-gray-200 p-3">
-        <p className="text-sm text-gray-600">
-          Posted it yourself? Paste the link. Shorts posted with this exact title also link on their own at the next sync.
-        </p>
+      <div className="space-y-3">
+        <p className="text-sm text-gray-600">Paste a link you posted, or it links by title on the next sync.</p>
         <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
-          <input
-            className="field-input"
-            aria-label="YouTube link"
-            value={link}
-            onChange={(event) => setLink(event.target.value)}
-            placeholder="https://youtube.com/shorts/…"
-          />
-          <input
-            className="field-input"
-            aria-label="Upload date"
-            type="date"
-            value={uploadDate}
-            onChange={(event) => setUploadDate(event.target.value)}
-          />
+          <Field label="YouTube link">
+            <input
+              className="field-input"
+              value={link}
+              onChange={(event) => setLink(event.target.value)}
+              placeholder="https://youtube.com/shorts/…"
+            />
+          </Field>
+          <Field label="Upload date">
+            <input className="field-input" type="date" value={uploadDate} onChange={(event) => setUploadDate(event.target.value)} />
+          </Field>
         </div>
         <GlassButton
           disabled={busy !== null || !link.trim()}

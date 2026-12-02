@@ -1,5 +1,4 @@
 import React from "react";
-import { trackGlass } from "../lib/glass";
 import { InspirationStatus, ReviewState, VideoStatus } from "../types";
 
 const STATUS_STYLES: Record<VideoStatus, string> = {
@@ -70,7 +69,7 @@ export function Tabs({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+    <div className="mb-6 flex flex-wrap gap-x-4 gap-y-1 border-b border-gray-200">
       {items.map((item) => {
         const active = item.id === value;
         return (
@@ -79,12 +78,12 @@ export function Tabs({
             type="button"
             onClick={() => onChange(item.id)}
             aria-pressed={active}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              active ? "bg-gray-900 font-semibold text-white" : "font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+            className={`-mb-px border-b-2 px-1 pb-2 text-sm ${
+              active ? "border-gray-900 font-semibold text-gray-900" : "border-transparent text-gray-500 hover:text-gray-900"
             }`}
           >
             {item.label}
-            {item.count !== undefined ? <span className={active ? "ml-2 text-gray-300" : "ml-2 text-gray-400"}>{item.count}</span> : null}
+            {item.count !== undefined ? <span className="ml-1.5 text-gray-400">{item.count}</span> : null}
           </button>
         );
       })}
@@ -99,34 +98,25 @@ export function GlassButton({
   type = "button",
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "default" | "primary" | "danger" }) {
-  const toneClass =
-    tone === "primary" ? "liquid-glass-dark text-white" : tone === "danger" ? "text-red-700" : "text-gray-700";
-  const style =
-    tone === "primary"
-      ? ({ background: "rgba(17, 24, 39, 0.92)", borderColor: "rgba(17, 24, 39, 0.7)", color: "white" } as React.CSSProperties)
-      : tone === "danger"
-        ? ({ background: "rgba(254, 242, 242, 0.9)", borderColor: "rgba(254, 202, 202, 0.9)", color: "#b91c1c" } as React.CSSProperties)
-        : undefined;
+  const toneClass = tone === "primary" ? "is-primary" : tone === "danger" ? "is-danger" : "";
 
   return (
     <button
       {...props}
       type={type}
-      onMouseMove={trackGlass}
-      className={`liquid-glass-button inline-flex items-center justify-center px-4 py-2 text-sm font-semibold ${toneClass} ${className}`}
-      style={style}
+      className={`liquid-glass-button inline-flex items-center justify-center px-3 py-1.5 text-sm font-medium ${toneClass} ${className}`}
     >
-      <span>{children}</span>
+      {children}
     </button>
   );
 }
 
 export function StatCard({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <article onMouseMove={trackGlass} className="liquid-glass-card p-5">
-      <p className="text-sm font-medium text-gray-500">{label}</p>
-      <p className="mt-2 text-3xl font-extrabold tracking-tight text-gray-900">{value}</p>
-      {detail ? <p className="mt-2 text-sm text-gray-600">{detail}</p> : null}
+    <article className="liquid-glass-card px-4 py-3">
+      <p className="text-sm text-gray-500">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-gray-900">{value}</p>
+      {detail ? <p className="mt-1 text-sm text-gray-500">{detail}</p> : null}
     </article>
   );
 }
@@ -135,7 +125,7 @@ export function Panel({ title, children, action }: { title: string; children: Re
   return (
     <section className="liquid-glass-card p-5 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+        <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
         {action}
       </div>
       {children}
@@ -159,11 +149,11 @@ export function Field({ label, children }: { label: string; children: React.Reac
 /** A block on Overview. One page, so these are sections rather than extra tabs. */
 export function WorkSection({ title, body, action, children }: { title: string; body: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mt-14 border-t border-gray-200 pt-10">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <section className="mt-10 border-t border-gray-200 pt-6">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-extrabold tracking-tight text-gray-900">{title}</h2>
-          <p className="mt-2 max-w-2xl text-sm text-gray-600">{body}</p>
+          <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+          {body ? <p className="mt-1 max-w-2xl text-sm text-gray-600">{body}</p> : null}
         </div>
         {action}
       </div>
@@ -174,10 +164,10 @@ export function WorkSection({ title, body, action, children }: { title: string; 
 
 export function PageIntro({ eyebrow, title, body }: { eyebrow?: string; title: string; body: string }) {
   return (
-    <header className="mb-8">
-      {eyebrow ? <p className="mb-1 text-sm font-semibold uppercase tracking-wide text-gray-500">{eyebrow}</p> : null}
-      <h1 className="text-4xl font-extrabold tracking-tight text-gray-900 sm:text-5xl">{title}</h1>
-      <p className="mt-3 max-w-2xl text-base text-gray-600 sm:text-lg">{body}</p>
+    <header className="mb-6">
+      {eyebrow ? <p className="mb-1 text-sm text-gray-500">{eyebrow}</p> : null}
+      <h1 className="text-2xl font-semibold text-gray-900">{title}</h1>
+      <p className="mt-1 max-w-2xl text-sm text-gray-600">{body}</p>
     </header>
   );
 }

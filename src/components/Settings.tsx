@@ -5,7 +5,7 @@ import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
 import { centsToDollarInput, parseMoneyInput, plural } from "../lib/format";
 import { ChannelConfig, DashboardConfig, Person } from "../types";
-import { Field, GlassButton, PageIntro, Panel } from "./ui";
+import { Field, GlassButton } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
 
 type PeopleKind = "editors" | "managementPartners";
@@ -88,14 +88,18 @@ const Settings: React.FC = () => {
 
   return (
     <form onSubmit={save}>
-      <PageIntro title="Settings" body="Who has access, the channel, and the daily pace. Changes apply once you save." />
+      <header className="mb-6">
+        <h1 className="text-2xl font-semibold text-gray-900">Settings</h1>
+        <p className="mt-1 text-sm text-gray-600">Channel, people, and pace. Save to apply.</p>
+      </header>
 
       <div className="mb-4">
         <YouTubeConnection />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Channel">
+        <section className="rounded-lg border border-gray-200 p-4">
+          <h2 className="mb-3 text-base font-semibold text-gray-900">Channel</h2>
           <div className="space-y-3">
             <Field label="Name">
               <input className="field-input" value={draft.channel.name} onChange={(event) => setChannel({ name: event.target.value })} />
@@ -107,9 +111,10 @@ const Settings: React.FC = () => {
               <input className="field-input" value={draft.channel.url} onChange={(event) => setChannel({ url: event.target.value })} />
             </Field>
           </div>
-        </Panel>
+        </section>
 
-        <Panel title="Pace">
+        <section className="rounded-lg border border-gray-200 p-4">
+          <h2 className="mb-3 text-base font-semibold text-gray-900">Pace</h2>
           <Field label="Shorts per editor per day">
             <input
               className="field-input"
@@ -126,16 +131,15 @@ const Settings: React.FC = () => {
               }
             />
           </Field>
-          <p className="mt-1 text-xs text-gray-500">A whole number, like 1.</p>
           <p className="mt-3 text-sm text-gray-600">
             {plural(activeEditors, "active editor")} × {perDay} = {plural(activeEditors * perDay, "short")} a day.
           </p>
-        </Panel>
+        </section>
       </div>
 
       <PeopleEditor
         title={`Editors (${activeEditors} active)`}
-        description="Each editor gets their own queue. They see their inspiration links and submit final cuts. Per short is dollars, saved with these settings. 0 means not set, and changing it does not rewrite shorts that are already locked."
+        description="Own queue. Per short is dollars; 0 is unset and does not change locked shorts."
         people={draft.editors}
         rateFor={(id) => rates[id] ?? ""}
         onRate={(id, value) => setRates((current) => ({ ...current, [id]: value }))}
@@ -145,7 +149,7 @@ const Settings: React.FC = () => {
       />
       <PeopleEditor
         title={`Management partners (${activePartners} active)`}
-        description="Sees every queue, video, and payment. Can open and review cuts. Cannot post, edit money, or change settings."
+        description="Sees every queue and can review cuts. Cannot post, edit money, or change settings."
         people={draft.managementPartners}
         onAdd={() => addPerson("managementPartners")}
         onChange={(id, patch) => updatePerson("managementPartners", id, patch)}
@@ -159,14 +163,12 @@ const Settings: React.FC = () => {
       </div>
 
       <section className="mt-10 border-t border-gray-200 pt-6">
-        <h2 className="text-lg font-bold text-gray-900">Testing mode</h2>
+        <h2 className="text-base font-semibold text-gray-900">Testing tools</h2>
         <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-gray-700">
           <input type="checkbox" checked={testingTools} onChange={(event) => setTestingTools(event.target.checked)} />
           Show testing tools
         </label>
-        <p className="mt-1 text-sm text-gray-600">
-          View the dashboard as an editor or the management partner, and turn on read-only sample data. Applies to this device only, no save needed.
-        </p>
+        <p className="mt-1 text-sm text-gray-600">Preview as another role or with sample data. This device only.</p>
       </section>
     </form>
   );
@@ -214,17 +216,17 @@ function PeopleEditor({
 }) {
   const columns = onRate ? "md:grid-cols-[1fr_1.4fr_8rem_auto_auto]" : "md:grid-cols-[1fr_1.4fr_auto_auto]";
   return (
-    <section className="liquid-glass-card mt-4 p-5 sm:p-6">
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <section className="mt-4 rounded-lg border border-gray-200 p-4">
+      <div className="mb-1 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+          <h2 className="text-base font-semibold text-gray-900">{title}</h2>
           <p className="mt-1 text-sm text-gray-600">{description}</p>
         </div>
         <GlassButton onClick={onAdd}>Add</GlassButton>
       </div>
-      <div className="space-y-3">
+      <div className="divide-y divide-gray-200">
         {people.map((person) => (
-          <div key={person.id} className={`grid items-center gap-2 rounded-lg border border-gray-200 p-3 ${columns}`}>
+          <div key={person.id} className={`grid items-center gap-2 py-3 ${columns}`}>
             <input
               className="field-input"
               aria-label="Name"
@@ -260,13 +262,6 @@ function PeopleEditor({
                 Remove
               </GlassButton>
             </div>
-            <p className={`text-xs text-gray-500 ${onRate ? "md:col-span-5" : "md:col-span-4"}`}>
-              {!person.email.trim()
-                ? "No email yet, so no access."
-                : person.active
-                  ? "Has access."
-                  : "Inactive: no access, history kept."}
-            </p>
           </div>
         ))}
       </div>

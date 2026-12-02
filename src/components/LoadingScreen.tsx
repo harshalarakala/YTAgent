@@ -18,10 +18,10 @@ const LoadingScreen: React.FC<{ channelName: string; steps: LoadingStep[] }> = (
   const currentIndex = steps.findIndex((step) => !step.done);
 
   return (
-    <section className="liquid-glass-card mx-auto mt-6 max-w-lg p-6" aria-busy="true" aria-live="polite">
+    <section className="liquid-glass-card mx-auto mt-6 max-w-lg p-4" aria-busy="true" aria-live="polite">
       <div className="flex items-baseline justify-between gap-3">
-        <h1 className="text-xl font-extrabold text-gray-900">Loading {channelName}</h1>
-        <span className="text-sm font-semibold tabular-nums text-gray-500">{percent}%</span>
+        <h1 className="text-lg font-semibold text-gray-900">Loading {channelName}</h1>
+        <span className="text-sm tabular-nums text-gray-500">{percent}%</span>
       </div>
 
       <div className="mt-4 h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>

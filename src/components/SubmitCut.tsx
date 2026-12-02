@@ -28,7 +28,6 @@ const SubmitCut: React.FC = () => {
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     if (!openLinks.some((item) => item.id === inspirationId)) setInspirationId(openLinks[0]?.id ?? "");
@@ -82,11 +81,8 @@ const SubmitCut: React.FC = () => {
   };
 
   return (
-    <WorkSection
-      title="Submit a final cut"
-      body={`Drop the finished short for ${config.channel.name}. It goes into ${lockedEditor ? "your" : "that editor's"} queue for review and posting.`}
-    >
-      <form onSubmit={submit} className="liquid-glass-card max-w-2xl space-y-4 p-5 sm:p-6">
+    <WorkSection title="Submit a final cut" body={`Upload a finished short for ${config.channel.name}.`}>
+      <form onSubmit={submit} className="max-w-2xl space-y-4">
         {!lockedEditor && (
           <Field label="Editor">
             <select className="field-input" value={chosenEditorId} onChange={(event) => setEditorId(event.target.value)}>
@@ -121,26 +117,19 @@ const SubmitCut: React.FC = () => {
             {title.length}/{TITLE_MAX}
           </p>
         </Field>
-        <div
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
-            onFile(event.dataTransfer.files[0] ?? null);
-          }}
-          className={`rounded-xl border-2 border-dashed px-4 py-10 text-center ${dragging ? "border-gray-900 bg-gray-50" : "border-gray-300"}`}
-        >
-          <p className="break-all font-semibold text-gray-900">{file ? file.name : "Drop the final cut here"}</p>
-          <p className="mt-1 text-sm text-gray-500">{file ? formatBytes(file.size) : "MP4, MOV, M4V, or WebM, under 2 GB"}</p>
-          <label className="mt-4 inline-block cursor-pointer rounded-md text-sm font-semibold text-gray-900 underline focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gray-900">
-            {file ? "Choose a different file" : "Choose a file"}
-            <input className="sr-only" type="file" accept={VIDEO_ACCEPT} onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
-          </label>
-        </div>
+        <Field label="File">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              className="block text-sm text-gray-700"
+              type="file"
+              accept={VIDEO_ACCEPT}
+              onChange={(event) => onFile(event.target.files?.[0] ?? null)}
+            />
+            <span className="min-w-0 break-all text-sm text-gray-600">
+              {file ? `${file.name} · ${formatBytes(file.size)}` : "MP4, MOV, M4V, or WebM, under 2 GB"}
+            </span>
+          </div>
+        </Field>
         <GlassButton tone="primary" type="submit" disabled={progress !== null}>
           {progress !== null ? `Uploading ${progress}%` : "Submit final cut"}
         </GlassButton>

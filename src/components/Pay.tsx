@@ -24,7 +24,7 @@ import { sampleRateCents } from "../lib/sampleData";
 import { editorRoster } from "../lib/stats";
 import { deleteAdjustment, deletePayment, lockEditorPay, recordAdjustment, recordPayment, setShortPay } from "../services/dashboardService";
 import { AdjustmentRecord, PaymentRecord, PayMethod, Person, VideoRecord } from "../types";
-import { EmptyState, Field, GlassButton, StatCard, WorkSection } from "./ui";
+import { EmptyState, Field, GlassButton, WorkSection } from "./ui";
 
 const Pay: React.FC = () => {
   const { config, videos, payments, adjustments, role, currentEditor, sampleData } = useDashboard();
@@ -56,11 +56,7 @@ const Pay: React.FC = () => {
   return (
     <WorkSection
       title="Pay"
-      body={
-        oversee
-          ? "A rate per posted short, what each editor has earned, and what has been paid. Owed is earned minus paid."
-          : "What your posted shorts have earned, what has been paid, and what is still owed."
-      }
+      body={oversee ? "Earned, paid, and still owed." : "What you've earned, what's been paid, and what's still owed."}
       action={
         <GlassButton onClick={download} disabled={!lines.length}>
           Download CSV
@@ -72,7 +68,7 @@ const Pay: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {active.map((editor) => (
-            <EditorPayCard key={editor.id} editor={editor} label="Editor" sampleData={sampleData} />
+            <EditorPayCard key={editor.id} editor={editor} sampleData={sampleData} />
           ))}
         </div>
       )}
@@ -81,7 +77,7 @@ const Pay: React.FC = () => {
           <summary className="cursor-pointer text-sm font-semibold text-gray-700">Former editors ({former.length})</summary>
           <div className="mt-4 space-y-4">
             {former.map((editor) => (
-              <EditorPayCard key={editor.id} editor={editor} label="Former editor" sampleData={sampleData} />
+              <EditorPayCard key={editor.id} editor={editor} sampleData={sampleData} />
             ))}
           </div>
         </details>
@@ -90,7 +86,7 @@ const Pay: React.FC = () => {
   );
 };
 
-function EditorPayCard({ editor, label, sampleData }: { editor: Person; label: string; sampleData: boolean }) {
+function EditorPayCard({ editor, sampleData }: { editor: Person; sampleData: boolean }) {
   const { config, videos, payments, adjustments, role } = useDashboard();
   const { busy, run } = useAsyncAction();
   const mine = useMemo(() => videos.filter((video) => video.editorId === editor.id), [editor.id, videos]);
@@ -120,19 +116,18 @@ function EditorPayCard({ editor, label, sampleData }: { editor: Person; label: s
   };
 
   return (
-    <article className="liquid-glass-card p-5 sm:p-6">
-      <p className="text-sm font-medium text-gray-500">{label}</p>
-      <h2 className="mt-1 text-2xl font-extrabold text-gray-900">{editor.name}</h2>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Rate" value={formatMoney(rateCents)} detail={rateCents ? "Per short" : "Not set"} />
-        <StatCard label="Posted shorts" value={formatViews(balance.postedCount)} detail="Counting toward owed" />
-        <StatCard label="Earned" value={formatMoney(balance.earnedCents)} detail="Locked shorts plus adjustments" />
-        <StatCard label="Paid" value={formatMoney(balance.paidCents)} />
-        <StatCard label="Owed" value={formatMoney(balance.owedCents)} detail="Earned minus paid" />
+    <article className="rounded-lg border border-gray-200 p-4">
+      <h2 className="text-lg font-semibold text-gray-900">{editor.name}</h2>
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 xl:grid-cols-5">
+        <Stat label="Rate" value={formatMoney(rateCents)} />
+        <Stat label="Posted shorts" value={formatViews(balance.postedCount)} />
+        <Stat label="Earned" value={formatMoney(balance.earnedCents)} />
+        <Stat label="Paid" value={formatMoney(balance.paidCents)} />
+        <Stat label="Owed" value={formatMoney(balance.owedCents)} />
       </div>
       {unlocked.length > 0 ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-semibold text-gray-700">{unlockedLabel(unlocked.length)}</p>
+          <p className="text-sm text-gray-700">{unlockedLabel(unlocked.length)}</p>
           {role === "owner" ? (
             <GlassButton onClick={lock} disabled={busy !== null}>
               {busy === "lock" ? "Locking" : "Lock current rate"}
@@ -140,12 +135,9 @@ function EditorPayCard({ editor, label, sampleData }: { editor: Person; label: s
           ) : null}
         </div>
       ) : null}
-      {role === "owner" && unlocked.length > 0 ? (
-        <p className="mt-2 text-xs text-gray-500">Locks {formatMoney(rateCents)} on each posted short that does not have a rate yet.</p>
-      ) : null}
 
-      <div className="mt-6 max-w-xs">
-        <Field label="Eastern Time, when it was posted">
+      <div className="mt-4 max-w-xs">
+        <Field label="Month (ET)">
           <select className="field-input" value={month} onChange={(event) => setSelected(event.target.value)}>
             {months.map((item) => (
               <option key={item} value={item}>
@@ -209,6 +201,15 @@ function monthsFor(videos: VideoRecord[], adjustments: AdjustmentRecord[], payme
     if (month) found.add(month);
   }
   return Array.from(found).sort().reverse();
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs text-gray-500">{label}</p>
+      <p className="font-semibold text-gray-900">{value}</p>
+    </div>
+  );
 }
 
 function unlockedLabel(count: number): string {

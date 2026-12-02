@@ -1,15 +1,11 @@
 import React from "react";
-import { formatDateTime, formatMoney, plural } from "../../lib/format";
-import { ChannelFinance, YouTubeConnectionStatus, YouTubeSyncSummary } from "../../types";
+import { formatDateTime } from "../../lib/format";
+import { ChannelFinance, YouTubeConnectionStatus } from "../../types";
 
-const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
-
-/** How fresh the Money numbers are, and whether the hourly sync saved a month report. */
+/** How fresh the Money numbers are. */
 export function MoneyFreshness({
   status,
   finance,
-  lifetimeCents,
-  monthlyCents,
 }: {
   status: YouTubeConnectionStatus | null;
   finance: ChannelFinance | null;
@@ -19,27 +15,12 @@ export function MoneyFreshness({
   if (!status && !finance) return null;
 
   const summary = status?.lastSyncSummary ?? null;
-  const line = statusLine(status);
   const notes = uniqueNoteSentences(status?.revenueNote, summary?.revenueNote, finance?.note);
-  const savedAt = reportSavedAt(finance);
-  const unfiledCents = lifetimeCents - monthlyCents;
-  const disconnected = status?.connected === false;
 
   return (
-    <section className="liquid-glass-card mt-6 p-5">
-      <h2 className="text-lg font-bold text-gray-900">Sync</h2>
-      <p className={`mt-1 text-xs font-semibold ${line.healthy ? "text-emerald-700" : "text-amber-800"}`}>{line.text}</p>
-      {disconnected ? <p className="mt-2 text-sm text-gray-700">YouTube is disconnected, so these figures will not update.</p> : null}
-      <p className="mt-2 text-sm text-gray-600">{lastSyncSentence(status?.lastSyncAt)}</p>
-      <p className="mt-2 text-sm text-gray-600">
-        Sync runs every hour on the server, and again when an overseer opens the dashboard if the last sync is older than 15 minutes.
-      </p>
-      {summary ? <p className="mt-2 text-sm text-gray-600">{summarySentence(summary)}</p> : null}
-      {notes.length ? <p className="mt-2 text-sm text-red-700">{notes.join(" ")}</p> : null}
-      {unfiledCents > 0 ? <p className="mt-2 text-sm text-gray-600">{formatMoney(unfiledCents)} is not filed into a month yet.</p> : null}
-      <p className="mt-2 text-sm text-gray-600">
-        {savedAt ? `Monthly report saved ${formatDateTime(savedAt)}.` : "There is no monthly report yet."}
-      </p>
+    <section className="mt-6 space-y-1">
+      <p className="text-sm text-gray-600">{lastSyncSentence(status?.lastSyncAt)}</p>
+      {notes.length ? <p className="text-sm text-red-700">{notes.join(" ")}</p> : null}
     </section>
   );
 }
@@ -67,37 +48,6 @@ function lastSyncSentence(iso: string | null | undefined): string {
   if (!iso || ageMs(iso) === null) return "No sync has finished yet.";
   const ago = howLongAgo(iso);
   return ago ? `Last sync ${formatDateTime(iso)}, ${ago}.` : `Last sync ${formatDateTime(iso)}.`;
-}
-
-function joinAnd(parts: string[]): string {
-  if (parts.length <= 1) return parts[0] ?? "";
-  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
-  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
-}
-
-function statusLine(status: YouTubeConnectionStatus | null): { healthy: boolean; text: string } {
-  const connected = status?.connected === true;
-  const age = ageMs(status?.lastSyncAt);
-  const fresh = age !== null && age < TWO_HOURS_MS;
-  const noted = [status?.revenueNote, status?.lastSyncSummary?.revenueNote].some((note) => Boolean(note?.trim()));
-  if (connected && fresh && !noted) {
-    return { healthy: true, text: "Healthy. Connected, last sync under 2 hours, and no revenue note." };
-  }
-  const waiting: string[] = [];
-  if (!connected) waiting.push("YouTube is not connected");
-  if (!fresh) waiting.push(age === null ? "no sync has finished" : "the last sync is older than 2 hours");
-  if (noted) waiting.push("a revenue note is still showing");
-  const reason = joinAnd(waiting);
-  return { healthy: false, text: `Waiting. ${reason.charAt(0).toUpperCase()}${reason.slice(1)}.` };
-}
-
-function summarySentence(summary: YouTubeSyncSummary): string {
-  const parts = [`Updated ${plural(summary.updated, "short")}`];
-  if (summary.imported) parts.push(`imported ${plural(summary.imported, "short")}`);
-  if (summary.missing) parts.push(`${plural(summary.missing, "short")} missing`);
-  if (summary.linked) parts.push(`linked ${plural(summary.linked, "short")}`);
-  if (summary.revenueUpdated) parts.push(`revenue updated on ${plural(summary.revenueUpdated, "short")}`);
-  return `${joinAnd(parts)}.`;
 }
 
 function splitSentences(text: string): string[] {
@@ -140,10 +90,4 @@ function uniqueNoteSentences(...notes: Array<string | null | undefined>): string
       return otherKey !== key && otherKey.includes(key);
     });
   });
-}
-
-function reportSavedAt(finance: ChannelFinance | null): string | null {
-  if (!finance?.updatedAt) return null;
-  if (finance.available === false && finance.months.length === 0) return null;
-  return finance.updatedAt;
 }

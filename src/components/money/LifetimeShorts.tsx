@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { formatDate, formatMoney, formatViews, plural } from "../../lib/format";
+import { formatDate, formatMoney, formatViews } from "../../lib/format";
 import { MoneyScope } from "../../lib/money";
 import { VideoRecord } from "../../types";
 
@@ -130,7 +130,6 @@ export function LifetimeShorts({ videos, scope }: { videos: VideoRecord[]; scope
       .map(toRow)
       .sort((a, b) => compareRows(a, b, sort.key, sort.dir));
   }, [needle, scope, sort.dir, sort.key, videos]);
-  const visibleCents = rows.reduce((sum, row) => sum + row.cents, 0);
 
   const chooseSort = (key: SortKey) => {
     setSort((current) => {
@@ -152,9 +151,6 @@ export function LifetimeShorts({ videos, scope }: { videos: VideoRecord[]; scope
           className="w-full max-w-xs rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-900"
         />
       </div>
-      <p className="mt-3 text-sm text-gray-700">
-        On screen: <span className="font-semibold text-gray-900">{formatMoney(visibleCents)}</span> from {plural(rows.length, "short")}
-      </p>
       {rows.length ? (
         <div className="mt-3 max-w-full overflow-x-auto">
           <table className="w-full min-w-[52rem] text-left text-sm">

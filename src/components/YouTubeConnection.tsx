@@ -58,60 +58,59 @@ const YouTubeConnection: React.FC<{ compact?: boolean }> = ({ compact = false })
 
   const connected = status?.connected === true;
   const summary = status?.lastSyncSummary;
+  const name = status?.channelTitle || status?.channelId || "YouTube";
+  const syncBits = [`Last sync ${formatDateTime(status?.lastSyncAt ?? null)}`];
+  if (summary) {
+    syncBits.push(`${summary.updated} updated`);
+    if (summary.imported) syncBits.push(`${summary.imported} imported`);
+    if (summary.linked) syncBits.push(`${summary.linked} linked`);
+    if (summary.missing) syncBits.push(`${summary.missing} missing`);
+  }
+  const line = connected
+    ? `Connected to ${name}.${status && !status.canUpload ? " Upload access not granted." : ""} ${syncBits.join(" · ")}.`
+    : actualRole === "owner" && compact
+      ? "Not connected. Connect it in Settings."
+      : "Not connected.";
+
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      {connected ? (
+        <GlassButton disabled={busy !== null} onClick={sync}>
+          {busy === "sync" ? "Syncing" : "Sync now"}
+        </GlassButton>
+      ) : null}
+      {manage ? (
+        <GlassButton tone={connected ? "default" : "primary"} disabled={busy !== null} onClick={connect}>
+          {busy === "connect" ? "Opening Google" : connected ? "Reconnect" : `Connect ${config.channel.name}`}
+        </GlassButton>
+      ) : null}
+      {connected && manage ? (
+        <GlassButton tone="danger" disabled={busy !== null} onClick={disconnect}>
+          {busy === "disconnect" ? "Disconnecting" : "Disconnect"}
+        </GlassButton>
+      ) : null}
+    </div>
+  );
+
+  const statusLine = (
+    <p className="text-sm text-gray-700">
+      {line}
+      {status?.lastError ? <span className="text-red-700"> {status.lastError}</span> : null}
+    </p>
+  );
+
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {statusLine}
+        {actions}
+      </div>
+    );
+  }
 
   return (
-    <Panel
-      title="YouTube"
-      action={
-        <div className="flex flex-wrap gap-2">
-          {connected ? (
-            <GlassButton disabled={busy !== null} onClick={sync}>
-              {busy === "sync" ? "Syncing" : "Sync now"}
-            </GlassButton>
-          ) : null}
-          {manage ? (
-            <GlassButton tone={connected ? "default" : "primary"} disabled={busy !== null} onClick={connect}>
-              {busy === "connect" ? "Opening Google" : connected ? "Reconnect" : `Connect ${config.channel.name}`}
-            </GlassButton>
-          ) : null}
-        </div>
-      }
-    >
-      {connected ? (
-        <div className="space-y-2 text-sm text-gray-700">
-          <p>
-            Connected to <span className="font-semibold text-gray-900">{status?.channelTitle || status?.channelId}</span>.{" "}
-            {status?.canUpload ? "Queued shorts post automatically." : "Posting is off because upload access wasn't granted. Reconnect to allow it."}
-          </p>
-          <p>
-            Last sync {formatDateTime(status?.lastSyncAt ?? null)}
-            {summary ? ` · ${summary.updated} updated${summary.imported ? ` · ${summary.imported} imported` : ""}${summary.linked ? ` · ${summary.linked} linked` : ""}${summary.missing ? ` · ${summary.missing} missing` : ""}` : ""}. Each sync also pulls in the latest 500 Shorts that aren't in the log yet. They're unclaimed until an editor claims one or you assign it. Sync also runs on its own every hour, and whenever the dashboard is opened after 15 minutes.
-          </p>
-          <p>
-            {status?.revenueNote ??
-              (status?.canReadRevenue ? "Revenue comes from YouTube Analytics, which runs about 2 days behind." : "Revenue is entered by hand.")}
-          </p>
-          {status?.lastError ? <p className="rounded-md bg-red-50 px-3 py-2 text-red-700">{status.lastError}</p> : null}
-          {manage ? (
-            <div className="pt-2">
-              <GlassButton tone="danger" disabled={busy !== null} onClick={disconnect}>
-                {busy === "disconnect" ? "Disconnecting" : "Disconnect"}
-              </GlassButton>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="space-y-2 text-sm text-gray-600">
-          <p>
-            {manage
-              ? `Connect the ${config.channel.name} channel once. After that, Post to YouTube uploads straight from the queue, and views, likes, comments, links, and revenue sync on their own.`
-              : actualRole === "owner"
-                ? "Not connected. Connect it in Settings to post from the queue and sync stats."
-                : `${config.channel.name} isn't connected to YouTube yet. Stats are entered by hand until the owner connects it.`}
-          </p>
-          {status?.lastError ? <p className="text-red-700">{status.lastError}</p> : null}
-        </div>
-      )}
+    <Panel title="YouTube" action={actions}>
+      {statusLine}
     </Panel>
   );
 };

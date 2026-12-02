@@ -15,15 +15,11 @@ const TestingBar: React.FC = () => {
   const viewing = role === "editor" && currentEditor ? `${currentEditor.name} (editor)` : ROLE_LABELS[role];
 
   return (
-    <section
-      className={`mb-8 rounded-xl border px-4 py-3 text-sm ${
-        testing ? "border-amber-300 bg-amber-50 text-amber-900" : "border-gray-200 bg-gray-50 text-gray-700"
-      }`}
-    >
+    <section className="mb-6 border border-gray-200 px-4 py-3 text-sm text-gray-600">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-bold">Testing</span>
-          <span className="text-xs opacity-70">View as</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-semibold text-gray-900">Testing</span>
+          <span className="text-gray-500">View as</span>
           {options.map((option) => {
             const active = option.id === viewAs;
             return (
@@ -31,36 +27,34 @@ const TestingBar: React.FC = () => {
                 key={option.id}
                 type="button"
                 onClick={() => setViewAs(option.id)}
-                className={`rounded-md px-2.5 py-1 text-xs ${
-                  active ? "bg-gray-900 font-semibold text-white" : "bg-white font-medium text-gray-700 ring-1 ring-gray-200 hover:bg-gray-100"
-                }`}
+                className={active ? "font-semibold text-gray-900" : "text-gray-500 hover:text-gray-900"}
               >
                 {option.label}
               </button>
             );
           })}
         </div>
-        <div className="flex items-center gap-4 text-xs">
-          <label className="flex items-center gap-2 font-semibold">
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2">
             <input type="checkbox" checked={sampleData} onChange={(event) => setSampleData(event.target.checked)} />
             Sample data
           </label>
-          <button type="button" className="rounded-md font-semibold underline opacity-70 hover:opacity-100" onClick={() => setTestingTools(false)}>
+          <button type="button" className="text-gray-500 hover:text-gray-900" onClick={() => setTestingTools(false)}>
             Hide tools
           </button>
         </div>
       </div>
       {testing && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
-            Viewing as <strong>{viewing}</strong>.{" "}
+            Viewing as <strong className="font-semibold text-gray-900">{viewing}</strong>.{" "}
             {sampleData
               ? "Showing sample shorts and links. Nothing you do here is saved."
               : "Showing real data. Anything you do here saves for real, under your account."}
           </span>
           <button
             type="button"
-            className="font-semibold underline"
+            className="font-semibold text-gray-900"
             onClick={() => {
               setViewAs("self");
               setSampleData(false);

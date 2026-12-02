@@ -18,12 +18,12 @@ import { assignmentLabel, compareNewest, editorLabel, editorRoster, isUnclaimed,
 import { assignVideoEditor, deleteVideo, updateVideoFields } from "../services/dashboardService";
 import { linkedElsewhere, parseYouTubeVideoId, shortsUrl, youtubeUrl } from "../services/youtubeUpload";
 import { Person, VideoRecord, VideoStatus } from "../types";
-import { EmptyState, Field, GlassButton, ReviewBadge, STATUS_LABELS, StatusBadge, Tabs, WorkSection } from "./ui";
+import { EmptyState, Field, GlassButton, ReviewBadge, STATUS_LABELS, Tabs, WorkSection } from "./ui";
 
 const STATUSES = Object.keys(STATUS_LABELS) as VideoStatus[];
 
 export const UNTRACKED_NOTE =
-  "Untracked is for shorts that were already on the channel before this dashboard. They still count toward the channel's views and revenue. They are not part of an editor's queue or daily pace, and nobody needs to claim them.";
+  "Untracked shorts were already on the channel. They still count toward views and revenue, but not an editor's queue or daily pace.";
 
 const VideoLog: React.FC = () => {
   const { config, videos, unclaimedVideos, role, currentEditor } = useDashboard();
@@ -54,8 +54,8 @@ const VideoLog: React.FC = () => {
       title="Videos"
       body={
         role === "editor"
-          ? "Click a short to open it on YouTube. Claim any unclaimed one you made."
-          : "Click a short to open it on YouTube. Assign who made it, or mark older ones as untracked."
+          ? "Open a short on YouTube, or claim one you made."
+          : "Open a short on YouTube, assign who made it, or mark older ones untracked."
       }
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -132,7 +132,6 @@ function AssignEditor({ video }: { video: VideoRecord }) {
   return (
     <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
       <p className="text-sm font-semibold text-gray-900">Assignment</p>
-      <p className="mt-1 text-sm text-gray-600">{UNTRACKED_NOTE}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <select className="field-input w-auto" value={editorId} onChange={(event) => setEditorId(event.target.value)} aria-label="Editor">
           {editors.map((editor) => (
@@ -201,35 +200,21 @@ function ShortCard({ video, selected, onSelect }: { video: VideoRecord; selected
   const face = (
     <>
       {src ? (
-        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" onError={() => setSource((current) => current + 1)} />
+        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSource((current) => current + 1)} />
       ) : (
-        <span className="absolute inset-0 bg-gradient-to-b from-gray-600 to-gray-900" />
+        <span className="absolute inset-0 bg-gray-800" />
       )}
-      <span className="absolute inset-0 bg-black/0 transition group-hover:bg-black/20" />
-      <span className="pointer-events-none absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-900 opacity-0 shadow-lg transition group-hover:opacity-100">
-        <span className="ml-0.5 text-lg leading-none">▶</span>
-      </span>
-      <span className="absolute inset-x-0 top-0 flex flex-wrap gap-1 p-2">
-        <StatusBadge status={video.status} />
-        {isUntracked(video) ? <span className="inline-flex rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-gray-900">Untracked</span> : null}
-        {video.youtube.privacyStatus && video.youtube.privacyStatus !== "public" ? (
-          <span className="inline-flex rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">{video.youtube.privacyStatus}</span>
-        ) : null}
-      </span>
-      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3 text-white">
-        <span className="line-clamp-2 block text-sm font-bold leading-snug">{video.title}</span>
-        <span className="mt-1 block text-xs font-semibold">
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 pr-16 text-white">
+        <span className="line-clamp-2 block text-sm font-semibold leading-snug">{video.title}</span>
+        <span className="mt-1 block text-xs">
           {formatViews(video.views)} views · {formatMoney(video.revenueCents)}
-        </span>
-        <span className="mt-0.5 block truncate text-xs text-white/75">
-          {assignmentLabel(video)} · {formatDate(video.uploadDate || video.submittedAt)}
         </span>
       </span>
     </>
   );
 
   return (
-    <div className={`group relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-gray-900 shadow-sm ring-2 ring-offset-2 ${selected ? "ring-gray-900" : "ring-transparent"}`}>
+    <div className={`relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-gray-900 ring-2 ring-offset-2 ${selected ? "ring-gray-900" : "ring-transparent"}`}>
       {link ? (
         <a href={link} target="_blank" rel="noreferrer" className="absolute inset-0 block" aria-label={`Open ${video.title} on YouTube`}>
           {face}
@@ -276,7 +261,6 @@ function ShortDetail({
           <p className="mt-1 text-sm text-gray-600">
             {assignmentLabel(video)} · {formatDate(video.uploadDate || video.submittedAt)} · running {formatViews(runningViews)}
           </p>
-          {isUntracked(video) ? <p className="mt-2 max-w-2xl text-sm text-gray-600">{UNTRACKED_NOTE}</p> : null}
           <p className="mt-1 text-xs text-gray-500">
             {video.youtube.syncedAt
               ? `${formatViews(video.youtube.likes)} likes · ${formatViews(video.youtube.comments)} comments · synced ${formatDateTime(video.youtube.syncedAt)} · `
