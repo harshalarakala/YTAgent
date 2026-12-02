@@ -302,10 +302,12 @@ function safeFileName(name: string): string {
 }
 
 function normalizeConfig(data: DocumentData): DashboardConfig {
-  const editors = Array.isArray(data.editors) ? data.editors.map(normalizePerson) : DEFAULT_CONFIG.editors;
+  const editors = Array.isArray(data.editors)
+    ? data.editors.map((person: DocumentData, index: number) => normalizePerson(person, `editor-${index}`))
+    : DEFAULT_CONFIG.editors;
   const managementSource = Array.isArray(data.managementPartners) ? data.managementPartners : data.partners;
   const managementPartners = Array.isArray(managementSource)
-    ? managementSource.map(normalizePerson)
+    ? managementSource.map((person: DocumentData, index: number) => normalizePerson(person, `partner-${index}`))
     : DEFAULT_CONFIG.managementPartners;
   return withDerivedEmails({
     channel: {
@@ -324,9 +326,14 @@ function normalizeConfig(data: DocumentData): DashboardConfig {
   });
 }
 
-function normalizePerson(value: DocumentData): Person {
+/** Falls back to an id derived from the list position, so it stays the same across snapshots. */
+function normalizePerson(value: DocumentData, fallbackPrefix: string): Person {
+  const slug = String(value.email || value.name || "person")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
   return {
-    id: stringOr(value.id, crypto.randomUUID()),
+    id: stringOr(value.id, `${fallbackPrefix}-${slug}`),
     name: stringOr(value.name, "Untitled"),
     email: stringOr(value.email, ""),
     active: value.active !== false,
