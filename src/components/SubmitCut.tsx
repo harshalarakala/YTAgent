@@ -5,8 +5,11 @@ import { useDashboard } from "../context/DashboardContext";
 import { errorMessage } from "../lib/actions";
 import { formatBytes } from "../lib/format";
 import { isOpenLink } from "../lib/stats";
+import { VIDEO_ACCEPT, videoFileProblem } from "../lib/videoFile";
 import { buildVideoRecord, createVideo, updateInspiration, uploadFinalCut } from "../services/dashboardService";
 import { Field, GlassButton, PageIntro } from "./ui";
+
+const TITLE_MAX = 100;
 
 const SubmitCut: React.FC = () => {
   const { config, inspirations, role, currentEditor } = useDashboard();
@@ -32,8 +35,9 @@ const SubmitCut: React.FC = () => {
   }, [inspirationId, openLinks]);
 
   const onFile = (next: File | null) => {
-    if (next && !next.type.startsWith("video/")) {
-      toast.error("Drop a video file");
+    const problem = next ? videoFileProblem(next) : null;
+    if (problem) {
+      toast.error(problem);
       return;
     }
     setFile(next);
@@ -107,7 +111,16 @@ const SubmitCut: React.FC = () => {
           </select>
         </Field>
         <Field label="Title">
-          <input className="field-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Short title" />
+          <input
+            className="field-input"
+            maxLength={TITLE_MAX}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Short title"
+          />
+          <p className="mt-1 text-right text-xs text-gray-500">
+            {title.length}/{TITLE_MAX}
+          </p>
         </Field>
         <div
           onDragOver={(event) => {
@@ -123,10 +136,10 @@ const SubmitCut: React.FC = () => {
           className={`rounded-xl border-2 border-dashed px-4 py-10 text-center ${dragging ? "border-gray-900 bg-gray-50" : "border-gray-300"}`}
         >
           <p className="break-all font-semibold text-gray-900">{file ? file.name : "Drop the final cut here"}</p>
-          <p className="mt-1 text-sm text-gray-500">{file ? formatBytes(file.size) : "MP4 or another video file"}</p>
+          <p className="mt-1 text-sm text-gray-500">{file ? formatBytes(file.size) : "MP4, MOV, M4V, or WebM, under 2 GB"}</p>
           <label className="mt-4 inline-block cursor-pointer rounded-md text-sm font-semibold text-gray-900 underline focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gray-900">
             {file ? "Choose a different file" : "Choose a file"}
-            <input className="sr-only" type="file" accept="video/*" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
+            <input className="sr-only" type="file" accept={VIDEO_ACCEPT} onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
           </label>
         </div>
         <GlassButton tone="primary" type="submit" disabled={progress !== null}>
