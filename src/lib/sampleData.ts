@@ -2,7 +2,15 @@ import { activePeople } from "../config/defaults";
 import { pacificMonth } from "./money";
 import { emptyYouTube } from "../services/dashboardService";
 import { shortsUrl } from "../services/youtubeUpload";
-import { DashboardConfig, InspirationRecord, Person, VideoRecord, YouTubeConnectionStatus } from "../types";
+import { AdjustmentRecord, DashboardConfig, InspirationRecord, PaymentRecord, Person, VideoRecord, YouTubeConnectionStatus } from "../types";
+
+/** Sample Pay shows the first active editor at this rate, with two locked shorts. */
+export const SAMPLE_EDITOR_RATE_CENTS = 500;
+
+export function sampleRateCents(editorId: string, editors: Person[]): number | null {
+  const first = activePeople(editors)[0];
+  return first && first.id === editorId ? SAMPLE_EDITOR_RATE_CENTS : null;
+}
 
 const TITLES = ["Engine sounds quiz", "Guess the redline", "Name that badge", "Top speed or not", "Which year is it", "Spot the fake"];
 const LINKS = ["abc123", "def456", "ghi789", "jkl012", "mno345", "pqr678"];
@@ -14,7 +22,7 @@ function daysAgo(days: number, hour = 15): string {
   return date.toISOString();
 }
 
-function sampleVideo(editor: Person, index: number, offset: number, config: DashboardConfig): VideoRecord {
+function sampleVideo(editor: Person, index: number, offset: number, config: DashboardConfig, lockRate = false): VideoRecord {
   const live = index > 0;
   const submittedAt = daysAgo(index * 2 + offset);
   const views = live ? 6000 + ((offset + 1) * 7919 * index) % 30000 : 0;
@@ -60,6 +68,7 @@ function sampleVideo(editor: Person, index: number, offset: number, config: Dash
       comments: live ? Math.round(views * 0.002) : 0,
       syncedAt: live ? daysAgo(0, 12) : null,
     },
+    editorPayCents: lockRate ? SAMPLE_EDITOR_RATE_CENTS : null,
     createdAt: submittedAt,
     updatedAt: submittedAt,
   };
@@ -97,14 +106,71 @@ export function sampleYouTubeStatus(config: DashboardConfig): YouTubeConnectionS
   };
 }
 
-export function buildSampleData(config: DashboardConfig): { videos: VideoRecord[]; inspirations: InspirationRecord[] } {
+function samplePayment(editor: Person, config: DashboardConfig): PaymentRecord {
+  const paidAt = daysAgo(0, 16);
+  return {
+    id: `sample-payment-${editor.id}`,
+    editorId: editor.id,
+    editorEmail: editor.email.toLowerCase(),
+    editorName: editor.name,
+    amountCents: 1000,
+    paidAt,
+    method: "paypal",
+    note: "Sample payment",
+    createdBy: config.ownerEmail,
+    createdAt: paidAt,
+  };
+}
+
+function sampleAdjustment(editor: Person, config: DashboardConfig): AdjustmentRecord {
+  const createdAt = daysAgo(0, 11);
+  return {
+    id: `sample-adjustment-${editor.id}`,
+    editorId: editor.id,
+    editorEmail: editor.email.toLowerCase(),
+    editorName: editor.name,
+    amountCents: 200,
+    note: "Weekend rush",
+    createdBy: config.ownerEmail,
+    createdAt,
+  };
+}
+
+export function buildSampleData(config: DashboardConfig): {
+  videos: VideoRecord[];
+  inspirations: InspirationRecord[];
+  payments: PaymentRecord[];
+  adjustments: AdjustmentRecord[];
+} {
   const editors = activePeople(config.editors);
-  const claimed = editors.flatMap((editor, offset) => [0, 1, 2].map((index) => sampleVideo(editor, index, offset, config)));
+  const claimed = editors.flatMap((editor, offset) =>
+    [0, 1, 2].map((index) => sampleVideo(editor, index, offset, config, offset === 0 && index > 0))
+  );
   const unclaimed = editors[0]
-    ? [{ ...sampleVideo(editors[0], 1, 9, config), id: "sample-unclaimed", editorId: "", editorEmail: "", editorName: "", title: "Unclaimed short" }]
+    ? [
+        {
+          ...sampleVideo(editors[0], 1, 9, config),
+          id: "sample-unclaimed",
+          editorId: "",
+          editorEmail: "",
+          editorName: "",
+          title: "Unclaimed short",
+          editorPayCents: null,
+        },
+      ]
     : [];
+  const first = editors[0];
+  if (first) {
+    claimed
+      .filter((video) => video.editorId === first.id && video.editorPayCents != null)
+      .forEach((video, index) => {
+        video.uploadDate = daysAgo(index, 18);
+      });
+  }
   return {
     videos: [...claimed, ...unclaimed],
     inspirations: editors.flatMap((editor, offset) => [0, 1].map((index) => sampleLink(editor, index, offset))),
+    payments: first ? [samplePayment(first, config)] : [],
+    adjustments: first ? [sampleAdjustment(first, config)] : [],
   };
 }

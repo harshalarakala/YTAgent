@@ -4,6 +4,7 @@ import "react-toastify/dist/ReactToastify.css";
 import LoadingScreen from "./components/LoadingScreen";
 import Money from "./components/Money";
 import NavBar from "./components/NavBar";
+import Pay from "./components/Pay";
 import Overview from "./components/Overview";
 import Queue from "./components/Queue";
 import Settings from "./components/Settings";
@@ -109,6 +110,8 @@ function renderSection(section: string, role: Role) {
       return <VideoLog />;
     case "money":
       return <Money />;
+    case "pay":
+      return <Pay />;
     case "queue":
       return <Queue />;
     case "submit":

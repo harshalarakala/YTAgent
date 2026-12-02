@@ -67,7 +67,8 @@ service cloud.firestore {
         || (ytIsEditor()
             && request.resource.data.editorEmail == email()
             && request.resource.data.status == 'submitted'
-            && request.resource.data.review.state == 'pending');
+            && request.resource.data.review.state == 'pending'
+            && request.resource.data.get('editorPayCents', null) == null);
       allow update: if isOwner()
         || (ytIsPartner() && onlyChanges(['review', 'updatedAt']))
         || (ytIsEditor()
@@ -93,6 +94,42 @@ service cloud.firestore {
             && resource.data.editorEmail == email()
             && onlyChanges(['status', 'videoId', 'updatedAt'])
             && request.resource.data.status in ['in_progress', 'submitted']);
+    }
+    match /ytagent_payments/{paymentId} {
+      allow read: if ytCanOversee() || (signedIn() && resource.data.editorEmail == email());
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'editorId', 'editorEmail', 'editorName', 'amountCents', 'paidAt', 'method', 'note', 'createdBy', 'createdAt'])
+        && request.resource.data.id == paymentId
+        && request.resource.data.editorId is string
+        && request.resource.data.editorId.size() > 0
+        && request.resource.data.editorEmail is string
+        && request.resource.data.editorName is string
+        && request.resource.data.amountCents is int
+        && request.resource.data.amountCents > 0
+        && request.resource.data.paidAt is string
+        && request.resource.data.method in ['paypal', 'wise', 'bank', 'other']
+        && request.resource.data.note is string
+        && request.resource.data.createdBy == email()
+        && request.resource.data.createdAt is string;
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+    match /ytagent_adjustments/{adjustmentId} {
+      allow read: if ytCanOversee() || (signedIn() && resource.data.editorEmail == email());
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'editorId', 'editorEmail', 'editorName', 'amountCents', 'note', 'createdBy', 'createdAt'])
+        && request.resource.data.id == adjustmentId
+        && request.resource.data.editorId is string
+        && request.resource.data.editorId.size() > 0
+        && request.resource.data.editorEmail is string
+        && request.resource.data.editorName is string
+        && request.resource.data.amountCents is int
+        && request.resource.data.note is string
+        && request.resource.data.note.size() > 0
+        && request.resource.data.createdBy == email()
+        && request.resource.data.createdAt is string;
+      allow update: if false;
+      allow delete: if isOwner();
     }
     match /ytagent_youtube/{docId} {
       allow read: if ytCanOversee();

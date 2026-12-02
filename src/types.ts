@@ -13,11 +13,17 @@ export type YouTubeUploadState =
 
 export type YouTubePrivacy = "public" | "unlisted" | "private";
 
+/** Rate for one editor. Partners have none. Missing on config docs saved before pay existed. */
+export interface EditorPay {
+  perShortCents: number;
+}
+
 export interface Person {
   id: string;
   name: string;
   email: string;
   active: boolean;
+  pay?: EditorPay;
 }
 
 export interface ChannelConfig {
@@ -132,8 +138,36 @@ export interface VideoRecord {
   contentType: string;
   sizeBytes: number;
   youtube: YouTubeMeta;
+  /** Cents locked onto this short. Null or missing until the owner locks a rate. */
+  editorPayCents?: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type PayMethod = "paypal" | "wise" | "bank" | "other";
+
+export interface PaymentRecord {
+  id: string;
+  editorId: string;
+  editorEmail: string;
+  editorName: string;
+  amountCents: number;
+  paidAt: string;
+  method: PayMethod;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AdjustmentRecord {
+  id: string;
+  editorId: string;
+  editorEmail: string;
+  editorName: string;
+  amountCents: number;
+  note: string;
+  createdBy: string;
+  createdAt: string;
 }
 
 export type VideoPatch = Partial<Omit<VideoRecord, "id" | "createdAt">>;

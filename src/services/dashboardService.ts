@@ -10,17 +10,22 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { DEFAULT_CONFIG, withDerivedEmails } from "../config/defaults";
+import { nonNegativeCents, normalizeLockedCents } from "../lib/pay";
 import { videoContentType } from "../lib/videoFile";
 import {
+  AdjustmentRecord,
   ChannelFinance,
   ChannelMonth,
   DashboardConfig,
   InspirationPatch,
   InspirationRecord,
   InspirationStatus,
+  PaymentRecord,
+  PayMethod,
   Person,
   ReviewMeta,
   ReviewState,
@@ -41,6 +46,8 @@ const YOUTUBE_STATUS_DOC = doc(db, "ytagent_youtube", "status");
 const FINANCE_DOC = doc(db, "ytagent_youtube", "finance");
 const VIDEOS = collection(db, "ytagent_videos");
 const INSPIRATIONS = collection(db, "ytagent_inspirations");
+const PAYMENTS = collection(db, "ytagent_payments");
+const ADJUSTMENTS = collection(db, "ytagent_adjustments");
 
 let sampleMode = false;
 
@@ -99,6 +106,32 @@ export function subscribeInspirations(
   return onSnapshot(
     scoped(INSPIRATIONS, role, email),
     (snapshot) => onData(snapshot.docs.map((item) => normalizeInspiration(item.id, item.data()))),
+    (error) => onError(error.message)
+  );
+}
+
+export function subscribePayments(
+  role: Role,
+  email: string,
+  onData: (payments: PaymentRecord[]) => void,
+  onError: (message: string) => void
+): () => void {
+  return onSnapshot(
+    scoped(PAYMENTS, role, email),
+    (snapshot) => onData(snapshot.docs.map((item) => normalizePayment(item.id, item.data()))),
+    (error) => onError(error.message)
+  );
+}
+
+export function subscribeAdjustments(
+  role: Role,
+  email: string,
+  onData: (adjustments: AdjustmentRecord[]) => void,
+  onError: (message: string) => void
+): () => void {
+  return onSnapshot(
+    scoped(ADJUSTMENTS, role, email),
+    (snapshot) => onData(snapshot.docs.map((item) => normalizeAdjustment(item.id, item.data()))),
     (error) => onError(error.message)
   );
 }
@@ -335,6 +368,7 @@ export function buildVideoRecord(input: {
     contentType: videoContentType(input.file) ?? "video/mp4",
     sizeBytes: input.file.size,
     youtube: emptyYouTube(input.channelId),
+    editorPayCents: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -347,7 +381,7 @@ function safeFileName(name: string): string {
 
 function normalizeConfig(data: DocumentData): DashboardConfig {
   const editors = Array.isArray(data.editors)
-    ? data.editors.map((person: DocumentData, index: number) => normalizePerson(person, `editor-${index}`))
+    ? data.editors.map((person: DocumentData, index: number) => normalizePerson(person, `editor-${index}`, true))
     : DEFAULT_CONFIG.editors;
   const managementSource = Array.isArray(data.managementPartners) ? data.managementPartners : data.partners;
   const managementPartners = Array.isArray(managementSource)
@@ -371,17 +405,20 @@ function normalizeConfig(data: DocumentData): DashboardConfig {
 }
 
 /** Falls back to an id derived from the list position, so it stays the same across snapshots. */
-function normalizePerson(value: DocumentData, fallbackPrefix: string): Person {
+function normalizePerson(value: DocumentData, fallbackPrefix: string, includePay = false): Person {
   const slug = String(value.email || value.name || "person")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return {
+  const person: Person = {
     id: stringOr(value.id, `${fallbackPrefix}-${slug}`),
     name: stringOr(value.name, "Untitled"),
     email: stringOr(value.email, ""),
     active: value.active !== false,
   };
+  if (!includePay) return person;
+  const raw = value.pay && typeof value.pay === "object" ? (value.pay as DocumentData).perShortCents : undefined;
+  return { ...person, pay: { perShortCents: nonNegativeCents(raw) } };
 }
 
 function normalizeVideo(id: string, data: DocumentData): VideoRecord {
@@ -407,6 +444,7 @@ function normalizeVideo(id: string, data: DocumentData): VideoRecord {
     contentType: stringOr(data.contentType, "video/mp4"),
     sizeBytes: numberOr(data.sizeBytes, 0),
     youtube: normalizeYouTube(data.youtube, DEFAULT_CONFIG.channel.channelId),
+    editorPayCents: normalizeLockedCents(data.editorPayCents),
     createdAt: stringOr(data.createdAt, data.submittedAt || new Date().toISOString()),
     updatedAt: stringOr(data.updatedAt, data.createdAt || new Date().toISOString()),
   };
@@ -486,7 +524,131 @@ function isLinkSource(value: unknown): value is YouTubeLinkSource {
   return value === "upload" || value === "manual" || value === "auto_match" || value === "import";
 }
 
-/** Gives an unclaimed short to an editor, or clears the editor when passed null. */
+const PAY_METHODS: PayMethod[] = ["paypal", "wise", "bank", "other"];
+
+function actorEmail(): string {
+  const email = auth.currentUser?.email?.toLowerCase() ?? "";
+  if (!email) throw new Error("Sign in before recording pay.");
+  return email;
+}
+
+/** Locks the editor's current rate onto posted shorts that do not have one yet. */
+export async function lockEditorPay(editorId: string, videos: VideoRecord[], perShortCents: number): Promise<number> {
+  guardWrite();
+  const cents = nonNegativeCents(perShortCents);
+  const targets = videos.filter(
+    (video) =>
+      video.editorId === editorId &&
+      video.editorPayCents == null &&
+      Boolean(video.youtube.videoId) &&
+      (video.status === "uploaded" || video.status === "live")
+  );
+  const now = new Date().toISOString();
+  for (let index = 0; index < targets.length; index += 400) {
+    const batch = writeBatch(db);
+    for (const video of targets.slice(index, index + 400)) {
+      batch.update(doc(VIDEOS, video.id), { editorPayCents: cents, updatedAt: now });
+    }
+    await batch.commit();
+  }
+  return targets.length;
+}
+
+/** Changes one short's locked cents. Sends only editorPayCents and updatedAt. */
+export async function setShortPay(videoId: string, amountCents: number): Promise<void> {
+  await updateVideoFields(videoId, { editorPayCents: nonNegativeCents(amountCents) });
+}
+
+export async function recordPayment(input: {
+  editor: Person;
+  amountCents: number;
+  paidAt: string;
+  method: PayMethod;
+  note: string;
+}): Promise<void> {
+  guardWrite();
+  const amountCents = Math.round(input.amountCents);
+  if (!Number.isInteger(amountCents) || amountCents <= 0) throw new Error("Enter a payment greater than $0.");
+  if (!PAY_METHODS.includes(input.method)) throw new Error("Pick how this was paid.");
+  if (!input.paidAt) throw new Error("Pick the day it was paid.");
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const record: PaymentRecord = {
+    id,
+    editorId: input.editor.id,
+    editorEmail: input.editor.email.trim().toLowerCase(),
+    editorName: input.editor.name,
+    amountCents,
+    paidAt: input.paidAt,
+    method: input.method,
+    note: input.note.trim(),
+    createdBy: actorEmail(),
+    createdAt: now,
+  };
+  await setDoc(doc(PAYMENTS, id), record);
+}
+
+export async function deletePayment(id: string): Promise<void> {
+  guardWrite();
+  await deleteDoc(doc(PAYMENTS, id));
+}
+
+export async function recordAdjustment(input: { editor: Person; amountCents: number; note: string }): Promise<void> {
+  guardWrite();
+  const amountCents = Math.round(input.amountCents);
+  if (!Number.isInteger(amountCents) || amountCents === 0) throw new Error("Enter an adjustment other than $0.");
+  const note = input.note.trim();
+  if (!note) throw new Error("An adjustment needs a note.");
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const record: AdjustmentRecord = {
+    id,
+    editorId: input.editor.id,
+    editorEmail: input.editor.email.trim().toLowerCase(),
+    editorName: input.editor.name,
+    amountCents,
+    note,
+    createdBy: actorEmail(),
+    createdAt: now,
+  };
+  await setDoc(doc(ADJUSTMENTS, id), record);
+}
+
+export async function deleteAdjustment(id: string): Promise<void> {
+  guardWrite();
+  await deleteDoc(doc(ADJUSTMENTS, id));
+}
+
+function normalizePayment(id: string, data: DocumentData): PaymentRecord {
+  const method = PAY_METHODS.includes(data.method) ? data.method : "other";
+  return {
+    id,
+    editorId: stringOr(data.editorId, ""),
+    editorEmail: stringOr(data.editorEmail, ""),
+    editorName: stringOr(data.editorName, "Editor"),
+    amountCents: Math.max(0, Math.round(numberOr(data.amountCents, 0))),
+    paidAt: stringOr(data.paidAt, stringOr(data.createdAt, new Date().toISOString())),
+    method,
+    note: typeof data.note === "string" ? data.note : "",
+    createdBy: stringOr(data.createdBy, ""),
+    createdAt: stringOr(data.createdAt, new Date().toISOString()),
+  };
+}
+
+function normalizeAdjustment(id: string, data: DocumentData): AdjustmentRecord {
+  return {
+    id,
+    editorId: stringOr(data.editorId, ""),
+    editorEmail: stringOr(data.editorEmail, ""),
+    editorName: stringOr(data.editorName, "Editor"),
+    amountCents: Math.round(numberOr(data.amountCents, 0)),
+    note: typeof data.note === "string" ? data.note : "",
+    createdBy: stringOr(data.createdBy, ""),
+    createdAt: stringOr(data.createdAt, new Date().toISOString()),
+  };
+}
+
+/** Gives an unclaimed short to an editor, or clears the editor when passed null. Reassigning keeps editorPayCents. */
 export async function assignVideoEditor(id: string, editor: Person | null): Promise<void> {
   guardWrite();
   await updateDoc(doc(VIDEOS, id), {

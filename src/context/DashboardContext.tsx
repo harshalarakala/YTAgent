@@ -12,14 +12,16 @@ import {
   saveDashboardConfig,
   seedDashboardConfig,
   setSampleMode,
+  subscribeAdjustments,
   subscribeConfig,
   subscribeFinance,
   subscribeInspirations,
+  subscribePayments,
   subscribeUnclaimedVideos,
   subscribeVideos,
   subscribeYouTubeStatus,
 } from "../services/dashboardService";
-import { ChannelFinance, DashboardConfig, InspirationRecord, Person, Role, VideoRecord, YouTubeConnectionStatus } from "../types";
+import { AdjustmentRecord, ChannelFinance, DashboardConfig, InspirationRecord, PaymentRecord, Person, Role, VideoRecord, YouTubeConnectionStatus } from "../types";
 
 type ConfigStatus = "loading" | "ready" | "missing" | "error";
 
@@ -37,6 +39,8 @@ interface DashboardContextValue {
   videos: VideoRecord[];
   unclaimedVideos: VideoRecord[];
   inspirations: InspirationRecord[];
+  payments: PaymentRecord[];
+  adjustments: AdjustmentRecord[];
   youtubeStatus: YouTubeConnectionStatus | null;
   channelFinance: ChannelFinance | null;
   loading: boolean;
@@ -69,6 +73,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [liveVideos, setLiveVideos] = useState<VideoRecord[]>([]);
   const [unclaimedLive, setUnclaimedLive] = useState<VideoRecord[]>([]);
   const [liveInspirations, setLiveInspirations] = useState<InspirationRecord[]>([]);
+  const [livePayments, setLivePayments] = useState<PaymentRecord[]>([]);
+  const [liveAdjustments, setLiveAdjustments] = useState<AdjustmentRecord[]>([]);
   const [videosReady, setVideosReady] = useState(false);
   const [inspirationsReady, setInspirationsReady] = useState(false);
   const [liveYouTubeStatus, setLiveYouTubeStatus] = useState<YouTubeConnectionStatus | null>(null);
@@ -181,6 +187,18 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [actualRole, configStatus, useSample]);
 
   useEffect(() => {
+    setLivePayments([]);
+    setLiveAdjustments([]);
+    if (useSample || actualRole === "none" || configStatus !== "ready") return undefined;
+    const stopPayments = subscribePayments(actualRole, email, setLivePayments, (message) => setError(message));
+    const stopAdjustments = subscribeAdjustments(actualRole, email, setLiveAdjustments, (message) => setError(message));
+    return () => {
+      stopPayments();
+      stopAdjustments();
+    };
+  }, [actualRole, configStatus, email, useSample]);
+
+  useEffect(() => {
     if (configStatus === "ready" && actualRole !== "none") refreshMyAccess();
   }, [actualRole, configStatus, email]);
 
@@ -235,6 +253,16 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     () => (role === "editor" ? allInspirations.filter((item) => item.editorId === currentEditor?.id) : allInspirations),
     [allInspirations, currentEditor?.id, role]
   );
+  const allPayments = sample ? sample.payments : livePayments;
+  const allAdjustments = sample ? sample.adjustments : liveAdjustments;
+  const payments = useMemo(
+    () => (role === "editor" ? allPayments.filter((item) => item.editorId === currentEditor?.id) : allPayments),
+    [allPayments, currentEditor?.id, role]
+  );
+  const adjustments = useMemo(
+    () => (role === "editor" ? allAdjustments.filter((item) => item.editorId === currentEditor?.id) : allAdjustments),
+    [allAdjustments, currentEditor?.id, role]
+  );
 
   const setViewAs = (next: ViewAs) => {
     localStorage.setItem(VIEW_AS_KEY, next);
@@ -272,6 +300,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     videos,
     unclaimedVideos,
     inspirations,
+    payments,
+    adjustments,
     youtubeStatus: useSample ? sampleYouTubeStatus(config) : liveYouTubeStatus,
     channelFinance: useSample ? null : liveFinance,
     loading: loadingSteps.some((step) => !step.done),

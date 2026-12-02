@@ -3,7 +3,7 @@ import { toast } from "react-toastify";
 import { activePeople, OWNER_EMAIL } from "../config/defaults";
 import { useDashboard } from "../context/DashboardContext";
 import { useAsyncAction } from "../lib/actions";
-import { plural } from "../lib/format";
+import { centsToDollarInput, parseMoneyInput, plural } from "../lib/format";
 import { ChannelConfig, DashboardConfig, Person } from "../types";
 import { Field, GlassButton, PageIntro, Panel } from "./ui";
 import YouTubeConnection from "./YouTubeConnection";
@@ -13,10 +13,12 @@ type PeopleKind = "editors" | "managementPartners";
 const Settings: React.FC = () => {
   const { config, saveConfig, testingTools, setTestingTools } = useDashboard();
   const [draft, setDraft] = useState<DashboardConfig>(config);
+  const [rates, setRates] = useState<Record<string, string>>(() => rateInputs(config));
   const { busy, run } = useAsyncAction();
 
   useEffect(() => {
     setDraft(config);
+    setRates(rateInputs(config));
   }, [config]);
 
   const updatePerson = (kind: PeopleKind, id: string, patch: Partial<Person>) => {
@@ -32,9 +34,11 @@ const Settings: React.FC = () => {
 
   const addPerson = (kind: PeopleKind) => {
     const label = kind === "editors" ? "editor" : "management partner";
+    const id = crypto.randomUUID();
+    if (kind === "editors") setRates((current) => ({ ...current, [id]: "0.00" }));
     setDraft((current) => ({
       ...current,
-      [kind]: [...current[kind], { id: crypto.randomUUID(), name: `New ${label}`, email: "", active: true }],
+      [kind]: [...current[kind], { id, name: `New ${label}`, email: "", active: true, ...(kind === "editors" ? { pay: { perShortCents: 0 } } : {}) }],
     }));
   };
 
@@ -54,11 +58,21 @@ const Settings: React.FC = () => {
       toast.error(problem);
       return;
     }
+    const editors: Person[] = [];
+    for (const editor of draft.editors) {
+      const cents = parseMoneyInput(rates[editor.id] ?? "");
+      if (cents == null) {
+        toast.error(`${editor.name}: per short must be a dollar amount like 5.00`);
+        return;
+      }
+      editors.push({ ...editor, pay: { perShortCents: cents } });
+    }
     run(
       "save",
       () =>
         saveConfig({
           ...draft,
+          editors,
           cadence: {
             shortsPerEditorPerDay: Math.max(0, Math.round(Number(draft.cadence.shortsPerEditorPerDay) || 0)),
           },
@@ -121,8 +135,10 @@ const Settings: React.FC = () => {
 
       <PeopleEditor
         title={`Editors (${activeEditors} active)`}
-        description="Each editor gets their own queue. They see their inspiration links and submit final cuts."
+        description="Each editor gets their own queue. They see their inspiration links and submit final cuts. Per short is dollars, saved with these settings. 0 means not set, and changing it does not rewrite shorts that are already locked."
         people={draft.editors}
+        rateFor={(id) => rates[id] ?? ""}
+        onRate={(id, value) => setRates((current) => ({ ...current, [id]: value }))}
         onAdd={() => addPerson("editors")}
         onChange={(id, patch) => updatePerson("editors", id, patch)}
         onRemove={(id) => removePerson("editors", id)}
@@ -173,10 +189,16 @@ function peopleProblem(config: DashboardConfig): string | null {
   return null;
 }
 
+function rateInputs(config: DashboardConfig): Record<string, string> {
+  return Object.fromEntries(config.editors.map((editor) => [editor.id, centsToDollarInput(editor.pay?.perShortCents ?? 0)]));
+}
+
 function PeopleEditor({
   title,
   description,
   people,
+  rateFor,
+  onRate,
   onAdd,
   onChange,
   onRemove,
@@ -184,10 +206,13 @@ function PeopleEditor({
   title: string;
   description: string;
   people: Person[];
+  rateFor?: (id: string) => string;
+  onRate?: (id: string, value: string) => void;
   onAdd: () => void;
   onChange: (id: string, patch: Partial<Person>) => void;
   onRemove: (id: string) => void;
 }) {
+  const columns = onRate ? "md:grid-cols-[1fr_1.4fr_8rem_auto_auto]" : "md:grid-cols-[1fr_1.4fr_auto_auto]";
   return (
     <section className="liquid-glass-card mt-4 p-5 sm:p-6">
       <div className="mb-4 flex items-start justify-between gap-3">
@@ -199,7 +224,7 @@ function PeopleEditor({
       </div>
       <div className="space-y-3">
         {people.map((person) => (
-          <div key={person.id} className="grid items-center gap-2 rounded-lg border border-gray-200 p-3 md:grid-cols-[1fr_1.4fr_auto_auto]">
+          <div key={person.id} className={`grid items-center gap-2 rounded-lg border border-gray-200 p-3 ${columns}`}>
             <input
               className="field-input"
               aria-label="Name"
@@ -214,6 +239,18 @@ function PeopleEditor({
               value={person.email}
               onChange={(event) => onChange(person.id, { email: event.target.value })}
             />
+            {onRate ? (
+              <label className="block text-xs font-semibold text-gray-500">
+                Per short
+                <input
+                  className="field-input mt-1"
+                  inputMode="decimal"
+                  aria-label={`Per short for ${person.name}`}
+                  value={rateFor?.(person.id) ?? ""}
+                  onChange={(event) => onRate(person.id, event.target.value)}
+                />
+              </label>
+            ) : null}
             <div className="flex items-center justify-between gap-3 md:contents">
               <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">
                 <input type="checkbox" checked={person.active} onChange={(event) => onChange(person.id, { active: event.target.checked })} />
@@ -223,7 +260,7 @@ function PeopleEditor({
                 Remove
               </GlassButton>
             </div>
-            <p className="text-xs text-gray-500 md:col-span-4">
+            <p className={`text-xs text-gray-500 ${onRate ? "md:col-span-5" : "md:col-span-4"}`}>
               {!person.email.trim()
                 ? "No email yet, so no access."
                 : person.active

@@ -1,10 +1,11 @@
+import { nonNegativeCents } from "../lib/pay";
 import { DashboardConfig, Person, Role } from "../types";
 
 export const OWNER_EMAIL = "harshal.arakala@gmail.com";
 
 const editors: Person[] = [
-  { id: "editor-1", name: "Editor 1", email: "", active: true },
-  { id: "editor-2", name: "Editor 2", email: "", active: true },
+  { id: "editor-1", name: "Editor 1", email: "", active: true, pay: { perShortCents: 0 } },
+  { id: "editor-2", name: "Editor 2", email: "", active: true, pay: { perShortCents: 0 } },
 ];
 
 const managementPartners: Person[] = [
@@ -35,8 +36,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 export function withDerivedEmails(config: DashboardConfig): DashboardConfig {
-  const editors = normalizeEmails(config.editors);
-  const managementPartners = normalizeEmails(config.managementPartners);
+  const editors = normalizeEmails(config.editors).map(withEditorPay);
+  const managementPartners = normalizeEmails(config.managementPartners).map(personFields);
   return {
     ...config,
     editors,
@@ -45,6 +46,15 @@ export function withDerivedEmails(config: DashboardConfig): DashboardConfig {
     editorEmails: activeEmails(editors),
     managementPartnerEmails: activeEmails(managementPartners),
   };
+}
+
+function personFields(person: Person): Person {
+  return { id: person.id, name: person.name, email: person.email, active: person.active };
+}
+
+/** Save path: perShortCents is a non-negative integer. Partners never keep a rate. */
+function withEditorPay(person: Person): Person {
+  return { ...personFields(person), pay: { perShortCents: nonNegativeCents(person.pay?.perShortCents) } };
 }
 
 export function normalizeEmail(email: string): string {
