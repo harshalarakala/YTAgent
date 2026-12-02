@@ -101,15 +101,18 @@ const Settings: React.FC = () => {
               className="field-input"
               type="number"
               min={0}
+              step={1}
+              inputMode="numeric"
               value={draft.cadence.shortsPerEditorPerDay}
               onChange={(event) =>
                 setDraft({
                   ...draft,
-                  cadence: { shortsPerEditorPerDay: Number(event.target.value) },
+                  cadence: { shortsPerEditorPerDay: Math.max(0, Math.floor(Number(event.target.value) || 0)) },
                 })
               }
             />
           </Field>
+          <p className="mt-1 text-xs text-gray-500">A whole number, like 1.</p>
           <p className="mt-3 text-sm text-gray-600">
             {plural(activeEditors, "active editor")} × {perDay} = {plural(activeEditors * perDay, "short")} a day.
           </p>
